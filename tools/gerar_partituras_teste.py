@@ -17,9 +17,11 @@ from pathlib import Path
 
 import numpy as np
 import resvg_py
-import verovio
 from PIL import Image, ImageFilter
 from music21 import chord, clef, instrument, key, layout, meter, note, stream, tempo, tie
+
+from partituralab.render import new_toolkit
+
 
 def _fill(part: stream.Stream, spec: str) -> None:
     """Preenche uma parte a partir de um texto compacto.
@@ -129,7 +131,7 @@ def render(musicxml: Path, png: Path, pdf: Path | None = None) -> None:
 
     O PDF, quando pedido, contém a imagem da página, como um PDF escaneado.
     """
-    tk = verovio.toolkit()
+    tk = new_toolkit()
     # Página A4 a ~300 dpi, escala próxima de uma partitura impressa
     tk.setOptions({"pageWidth": 2100, "pageHeight": 2970, "scale": 45, "adjustPageHeight": True,
                    "header": "none", "footer": "none"})

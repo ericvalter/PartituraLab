@@ -112,3 +112,55 @@ def test_clique_na_nota_corrige_e_desfaz(tmp_path):
     assert window.selected != alvo
     window.close()
     app.processEvents()
+
+
+def test_desenha_em_outra_thread(exemplos):
+    """O app desenha na thread de reconhecimento e depois na da janela.
+
+    O Verovio carrega as fontes por thread; sem ``setResourcePath`` explícito
+    o desenho falhava na thread que não importou o módulo.
+    """
+    import threading
+
+    resultados = []
+    thread = threading.Thread(target=lambda: resultados.append(len(render_pages(exemplos["04_trio"], width=400))))
+    thread.start()
+    thread.join()
+    assert resultados == [1]
+    assert len(render_pages(exemplos["04_trio"], width=400)) == 1
+
+
+def test_correcao_que_nao_desenha_e_desfeita_sozinha(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from partituralab.app import main_window
+    from partituralab.pipeline import Recognition
+    from partituralab.render import render_layout
+
+    app = QApplication.instance() or QApplication([])
+    xml = tmp_path / "duas.musicxml"
+    xml.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list>'
+        '<score-part id="P1"><part-name>Flauta</part-name></score-part></part-list><part id="P1">'
+        '<measure number="1"><attributes><divisions>1</divisions><time><beats>1</beats>'
+        "<beat-type>4</beat-type></time></attributes><note><pitch><step>C</step><octave>5</octave>"
+        "</pitch><duration>1</duration><type>quarter</type></note></measure></part></score-partwise>",
+        encoding="utf-8",
+    )
+    window = main_window.MainWindow()
+    window._on_finished(Recognition(xml, tmp_path / "r.json", summarize_file(xml)), [])
+    window._on_finished(Recognition(xml, tmp_path / "r.json", summarize_file(xml)), render_layout(xml))
+    window._select(window.editor.note_ids()[0])
+    antes = xml.read_bytes()
+
+    erros = []
+    monkeypatch.setattr(window, "_show_error", erros.append)
+    monkeypatch.setattr(main_window, "render_layout", lambda _xml: (_ for _ in ()).throw(ValueError("falhou")))
+    window._apply_change(("D", 0, 5), None)
+
+    assert xml.read_bytes() == antes
+    assert "desfeita" in erros[0]
+    assert not window.editor.can_redo()
+    assert "Dó5" in window.note_panel.title.text()
+    window.close()
+    app.processEvents()

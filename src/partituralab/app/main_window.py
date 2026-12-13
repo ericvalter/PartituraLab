@@ -6,6 +6,7 @@ import html
 import shutil
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread
@@ -306,24 +307,43 @@ class MainWindow(QMainWindow):
 
     def _history(self, which: str) -> None:
         if self.editor is not None:
-            self._edit(lambda e: getattr(e, which)(), self.selected)
+            self._edit(lambda e: getattr(e, which)(), self.selected, transactional=False)
 
-    def _edit(self, change, select: str | None = None) -> None:
-        """Aplica uma edição, regrava resumo e desenho e reseleciona a nota."""
+    def _edit(self, change, select: str | None = None, transactional: bool = True) -> None:
+        """Aplica uma edição, refaz resumo e desenho e reseleciona a nota.
+
+        A edição é uma transação: se o resumo ou o desenho falharem, ela é
+        desfeita sozinha e o arquivo volta ao último estado que deu certo.
+        """
         try:
             new_id = change(self.editor)
-            summary = self.editor.summary()
-            pages = render_layout(self.editor.musicxml)
         except EditError as exc:
             self._show_error(str(exc))
             return
+        try:
+            summary = self.editor.summary()
+            pages = render_layout(self.editor.musicxml)
         except Exception as exc:
-            self._show_error(f"Não foi possível aplicar a correção:\n{exc}")
+            traceback.print_exc()
+            if transactional:
+                self.editor.rollback()
+                self._refresh_after_rollback()
+                self._show_error(f"A correção foi desfeita porque a partitura não pôde ser atualizada:\n{exc}")
+            else:
+                self._show_error(f"Não foi possível atualizar a partitura:\n{exc}")
+            self._update_actions()
             return
         self._show_result(Recognition(self.result.musicxml, self.result.summary_json, summary), pages, keep_view=True)
         self._update_actions()
         self._select(new_id if isinstance(new_id, str) else select)
         self.statusBar().showMessage("Correção aplicada (Ctrl+Z desfaz).", 4000)
+
+    def _refresh_after_rollback(self) -> None:
+        try:  # o resumo JSON volta a corresponder ao MusicXML restaurado
+            self.editor.summary()
+        except Exception:
+            traceback.print_exc()
+        self._select(self.selected)
 
     def rename_voices(self) -> None:
         if self.result is None or self.editor is None:

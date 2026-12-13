@@ -28,12 +28,29 @@ def render_pages(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[bytes
     return [page.png for page in render_layout(musicxml, width)]
 
 
+def new_toolkit():
+    """Toolkit do Verovio que funciona em qualquer thread.
+
+    O Verovio guarda as fontes (Bravura etc.) por thread e só as carrega
+    sozinho na thread que importou o módulo. O app importa na thread de
+    reconhecimento e depois desenha as correções na thread da janela; sem
+    apontar as fontes de novo, o ``loadData`` falha ("font resources are not
+    available"). Por isso sempre indicamos a pasta de recursos explicitamente.
+    """
+    import verovio
+
+    tk = verovio.toolkit(False)  # False: não tenta carregar as fontes pelo caminho padrão
+    resources = Path(verovio.__file__).parent / "data"
+    if not tk.setResourcePath(str(resources)):
+        raise RuntimeError(f"Fontes do Verovio não encontradas em {resources}")
+    return tk
+
+
 def render_layout(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[RenderedPage]:
     """Desenha as páginas e guarda a posição de cada ``<note id=...>`` do MusicXML."""
     import resvg_py
-    import verovio
 
-    tk = verovio.toolkit()
+    tk = new_toolkit()
     tk.setOptions(
         {
             "pageWidth": 2100,
@@ -47,9 +64,13 @@ def render_layout(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[Rend
     )
     # loadData em vez de loadFile: no Windows o loadFile do Verovio falha com
     # caminhos como C:\Users\...\Temp\...; ler o texto em Python evita isso.
-    data = Path(musicxml).read_text(encoding="utf-8")
+    # utf-8-sig descarta um BOM, se houver; inputFrom evita a detecção automática de formato.
+    data = Path(musicxml).read_text(encoding="utf-8-sig")
+    tk.setInputFrom("musicxml")
     if not tk.loadData(data):
-        raise ValueError(f"O Verovio não conseguiu desenhar {Path(musicxml).name}")
+        log = (tk.getLog() or "").strip()
+        detail = f" ({log[-300:]})" if log else ""
+        raise ValueError(f"O Verovio não conseguiu desenhar {Path(musicxml).name}{detail}")
     pages = []
     for number in range(1, tk.getPageCount() + 1):
         svg = tk.renderToSVG(number)

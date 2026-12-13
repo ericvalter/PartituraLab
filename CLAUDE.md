@@ -51,6 +51,9 @@ Testes do app rodam sem tela com `QT_QPA_PLATFORM=offscreen` (já definido em `t
 - MusicXML é o formato canônico; o resumo JSON é derivado.
 - Motores ficam atrás de `OmrEngine`; o resto do código só vê MusicXML.
 - Só dependências com wheel pronto para Windows (ex.: resvg-py em vez de cairosvg).
+- Verovio guarda as fontes por thread: sempre criar o toolkit com `render.new_toolkit()` (aponta a pasta
+  de fontes). Era a causa dos erros "O Verovio não conseguiu desenhar" no app (desenho na thread da janela).
+- Correção no app é transação: se resumo ou desenho falharem, a edição é desfeita sozinha (`ScoreEditor.rollback`).
 - Clique na nota: posições tiradas do SVG do Verovio sobre o PNG, sem QWebEngine (evita ~200 MB no app).
 - oemer descartado (quebra com libs atuais, ~4 min/página). Audiveris: só testável no Windows.
 

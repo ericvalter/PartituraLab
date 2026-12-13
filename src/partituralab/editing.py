@@ -308,6 +308,11 @@ class ScoreEditor:
     def can_redo(self) -> bool:
         return bool(self._redo)
 
+    def rollback(self) -> None:
+        """Descarta a última edição sem deixar rastro no refazer (usado quando o desenho falha)."""
+        if self._undo:
+            self._restore(self._undo.pop())
+
     def undo(self) -> None:
         if self._undo:
             self._redo.append(_serialize(self.root))
