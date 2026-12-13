@@ -10,12 +10,29 @@ from pathlib import Path
 DEFAULT_WIDTH = 2000  # largura em pixels de cada página renderizada
 
 
+def new_toolkit():
+    """Toolkit do Verovio que funciona em qualquer thread.
+
+    O Verovio guarda as fontes (Bravura etc.) por thread e só as carrega
+    sozinho na thread que importou o módulo. O app importa na thread de
+    reconhecimento e depois desenha na thread da janela (ex.: ao renomear as
+    vozes); sem apontar as fontes de novo, o ``loadData`` falha ("font
+    resources are not available"). Por isso indicamos a pasta explicitamente.
+    """
+    import verovio
+
+    tk = verovio.toolkit(False)  # False: não tenta carregar as fontes pelo caminho padrão
+    resources = Path(verovio.__file__).parent / "data"
+    if not tk.setResourcePath(str(resources)):
+        raise RuntimeError(f"Fontes do Verovio não encontradas em {resources}")
+    return tk
+
+
 def render_pages(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[bytes]:
     """Devolve uma imagem PNG (bytes) por página da partitura."""
     import resvg_py
-    import verovio
 
-    tk = verovio.toolkit()
+    tk = new_toolkit()
     tk.setOptions(
         {
             "pageWidth": 2100,
