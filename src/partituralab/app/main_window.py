@@ -165,7 +165,13 @@ class MainWindow(QMainWindow):
         self.recognized_view.set_pages(pixmaps)
         self.summary.setHtml(summary_html(result.summary))
         self.save_action.setEnabled(True)
-        self._set_idle("Leitura concluída. Confira a partitura reconhecida com a original.")
+        if pixmaps:
+            self._set_idle("Leitura concluída. Confira a partitura reconhecida com a original.")
+        else:
+            self._set_idle(
+                "Leitura concluída, mas não foi possível desenhar a partitura. "
+                "O resumo e o MusicXML estão disponíveis."
+            )
 
     def _on_failed(self, message: str) -> None:
         self._set_idle("O reconhecimento falhou.")

@@ -27,7 +27,11 @@ class RecognitionWorker(QObject):
         try:
             result = recognize(self.source, self.outdir, self.engine, progress=self.progress.emit)
             self.progress.emit("Desenhando a partitura reconhecida...")
-            pages = render_pages(result.musicxml)
+            try:
+                pages = render_pages(result.musicxml)
+            except Exception:  # a leitura deu certo; só o desenho falhou
+                traceback.print_exc()
+                pages = []
             self.finished.emit(result, pages)
         except Exception as exc:  # mostra qualquer erro na janela em vez de fechar o app
             traceback.print_exc()

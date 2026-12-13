@@ -48,3 +48,10 @@ def test_janela_abre_imagem(exemplos, tmp_path, monkeypatch):
     assert not window.save_action.isEnabled()
     window.close()
     app.processEvents()
+
+
+def test_desenho_aceita_caminho_com_espacos_e_acentos(exemplos, tmp_path):
+    destino = tmp_path / "pasta com espaço e ação" / "partitura.musicxml"
+    destino.parent.mkdir()
+    destino.write_bytes(exemplos["01_melodia_simples"].read_bytes())
+    assert len(render_pages(destino, width=600)) == 1
