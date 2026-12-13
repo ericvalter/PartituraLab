@@ -12,6 +12,7 @@ class Fidelity:
     instruments_ok: bool  # mesmo número de instrumentos
     keys_ok: bool  # mesma sequência de armaduras
     times_ok: bool  # mesma sequência de fórmulas de compasso
+    tempos_ok: bool  # mesmos andamentos (bpm)
     pitch_accuracy: float  # 0..1, alturas na ordem certa (ignora duração)
     rhythm_accuracy: float  # 0..1, durações na ordem certa (ignora altura)
     event_accuracy: float  # 0..1, altura E duração corretas
@@ -21,7 +22,7 @@ class Fidelity:
     @property
     def score(self) -> float:
         """Nota geral de 0 a 100 (eventos pesam mais que os metadados)."""
-        meta = (self.instruments_ok + self.keys_ok + self.times_ok) / 3
+        meta = (self.instruments_ok + self.keys_ok + self.times_ok + self.tempos_ok) / 4
         return round(100 * (0.7 * self.event_accuracy + 0.3 * meta), 1)
 
     def to_dict(self) -> dict:
@@ -38,6 +39,7 @@ def compare(expected: ScoreSummary, recognized: ScoreSummary) -> Fidelity:
         keys_ok=[(k.fifths) for k in expected.key_changes] == [(k.fifths) for k in recognized.key_changes],
         times_ok=[t.signature for t in expected.time_changes]
         == [t.signature for t in recognized.time_changes],
+        tempos_ok=[t.bpm for t in expected.tempo_changes] == [t.bpm for t in recognized.tempo_changes],
         pitch_accuracy=_sequence_accuracy([e.pitches for e in exp_events], [e.pitches for e in rec_events]),
         rhythm_accuracy=_sequence_accuracy(
             [e.duration for e in exp_events], [e.duration for e in rec_events]

@@ -8,6 +8,7 @@ vai tocá-las com instrumentos sintetizados. Alvo: Windows. Idioma do projeto
 
 ```
 PDF/imagem -> ingest.py -> omr/<motor>_engine.py -> MusicXML
+           -> pipeline.postprocess (vozes SATB, nomes, andamento)
            -> analysis.py (music21) -> model.ScoreSummary (JSON)
            -> app/ (PySide6) mostra original x leitura x resumo
 ```
@@ -16,10 +17,13 @@ PDF/imagem -> ingest.py -> omr/<motor>_engine.py -> MusicXML
 - `src/partituralab/omr/`: um adaptador por motor, todos `OmrEngine.recognize(img, pasta) -> MusicXML`.
   Motor principal: **homr** (escolhido em `docs/avaliacao-motores.md`).
 - `src/partituralab/analysis.py`: MusicXML -> `ScoreSummary`; agrupa `PartStaff` por id (piano = 1 instrumento).
+- `src/partituralab/voices.py`: coral em 2 pautas (acordes de 2 notas) -> 4 partes Soprano/Contralto/Tenor/Baixo.
+- `src/partituralab/text_reading.py`: OCR (RapidOCR, já vem com o homr) para ler o andamento (♩=92).
 - `src/partituralab/compare.py`: fidelidade contra gabarito (por pauta).
 - `src/partituralab/pipeline.py`: fluxo completo, com callback de progresso.
 - `src/partituralab/render.py`: MusicXML -> PNGs (Verovio + resvg); nomes de tonalidades em pt.
 - `src/partituralab/app/`: `main_window.py` (janela), `worker.py` (QThread), `page_view.py` (zoom/rolagem).
+- `tests/dados/`: 1ª amostra real (hino 392): saída do homr + gabarito SATB transcrito à mão (imagem não versionada).
 - `tools/`: gerador de partituras de teste com gabarito e comparador de motores.
 
 ## Comandos
@@ -44,7 +48,10 @@ Testes do app rodam sem tela com `QT_QPA_PLATFORM=offscreen` (já definido em `t
 
 ## Limitações conhecidas
 
-- homr junta instrumentos diferentes numa parte com várias pautas e não lê nomes de instrumentos.
+- homr junta instrumentos diferentes numa parte com várias pautas e não lê nomes de instrumentos
+  (partes sem nome viram "Parte N"; corais SATB são separados e nomeados em `voices.py`).
+- Andamento: só a marcação de metrônomo no alto da página, sempre em semínimas; termos como "Andante" ainda não.
+- Letra e cifras ainda não são lidas.
 - Modulação só é detectada por mudança de armadura; tonalidade estimada é única para a peça.
 
 ## Como trabalhar aqui

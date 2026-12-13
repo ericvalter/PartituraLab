@@ -221,7 +221,12 @@ class MainWindow(QMainWindow):
 def summary_html(summary: ScoreSummary) -> str:
     """Resumo em HTML para o painel lateral."""
     esc = html.escape
-    rows = [f"<h3>{summary.instrument_count} instrumento(s)</h3><ul>"]
+    rows = []
+    if summary.warnings:
+        rows.append("<h3>Conferir</h3><ul>")
+        rows.extend(f"<li>{esc(w)}</li>" for w in summary.warnings)
+        rows.append("</ul>")
+    rows.append(f"<h3>{summary.instrument_count} instrumento(s)</h3><ul>")
     for part in summary.parts:
         notes = sum(1 for e in part.events if not e.is_rest)
         rows.append(
