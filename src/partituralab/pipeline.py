@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import html
+import re
+
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -96,13 +99,24 @@ def postprocess(
 
 
 def rename_parts(recognition: Recognition, names: list[str]) -> Recognition:
-    """Troca os nomes das partes no MusicXML e refaz o resumo (nomes vazios ficam como estão)."""
-    score = load_score(recognition.musicxml)
-    for part, name in zip(score.parts, names):
-        if name.strip():
-            part.partName = name.strip()
-    score.write("musicxml", fp=str(recognition.musicxml))
-    summary = summarize(score)
+    """Troca os nomes das partes no MusicXML e refaz o resumo (nomes vazios ficam como estão).
+
+    Edita só os ``<part-name>`` do texto, sem reabrir e regravar com o music21,
+    para o arquivo continuar idêntico ao que já foi desenhado com sucesso.
+    """
+    text = recognition.musicxml.read_text(encoding="utf-8-sig")
+    names_iter = iter(names)
+
+    def replace(match: re.Match) -> str:
+        name = next(names_iter, "").strip()
+        return f"{match.group(1)}{html.escape(name, quote=False)}{match.group(3)}" if name else match.group(0)
+
+    text = _PART_NAME.sub(replace, text)
+    recognition.musicxml.write_text(text, encoding="utf-8")
+    summary = summarize(load_score(recognition.musicxml))
     summary.warnings = recognition.summary.warnings
     summary.save_json(recognition.summary_json)
     return Recognition(recognition.musicxml, recognition.summary_json, summary)
+
+
+_PART_NAME = re.compile(r"(<part-name[^>]*>)(.*?)(</part-name>)", re.S)

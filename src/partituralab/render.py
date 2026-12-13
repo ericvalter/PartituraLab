@@ -29,9 +29,13 @@ def render_pages(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[bytes
     )
     # loadData em vez de loadFile: no Windows o loadFile do Verovio falha com
     # caminhos como C:\Users\...\Temp\...; ler o texto em Python evita isso.
-    data = Path(musicxml).read_text(encoding="utf-8")
+    # utf-8-sig descarta um BOM, se houver; inputFrom evita a detecção automática de formato.
+    data = Path(musicxml).read_text(encoding="utf-8-sig")
+    tk.setInputFrom("musicxml")
     if not tk.loadData(data):
-        raise ValueError(f"O Verovio não conseguiu desenhar {Path(musicxml).name}")
+        log = (tk.getLog() or "").strip()
+        detail = f" ({log[-300:]})" if log else ""
+        raise ValueError(f"O Verovio não conseguiu desenhar {Path(musicxml).name}{detail}")
     return [
         bytes(resvg_py.svg_to_bytes(svg_string=tk.renderToSVG(page), width=width, background="white"))
         for page in range(1, tk.getPageCount() + 1)

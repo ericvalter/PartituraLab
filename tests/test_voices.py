@@ -92,6 +92,14 @@ def test_le_andamento_do_texto_do_ocr():
     assert parse_tempo([("João 15:9", 0.95), ("=92", 0.9)]) is None  # rodapé não conta
 
 
+def test_andamento_lido_nao_ganha_texto_inventado():
+    from music21 import tempo
+
+    score = load_score(HOMR)
+    score.parts[0].getElementsByClass(stream.Measure).first().insert(0, tempo.MetronomeMark(number=92))
+    assert [(t.bpm, t.text) for t in summarize(score, estimate_key=False).tempo_changes] == [(92.0, None)]
+
+
 def test_usuario_renomeia_as_vozes(tmp_path):
     from partituralab.pipeline import Recognition, rename_parts
 
@@ -99,7 +107,10 @@ def test_usuario_renomeia_as_vozes(tmp_path):
     xml = tmp_path / "hino.musicxml"
     score.write("musicxml", fp=str(xml))
     rec = Recognition(xml, tmp_path / "hino.resumo.json", summarize(score, estimate_key=False))
-    rec = rename_parts(rec, ["Voz", "", "Tenor", "Baixo"])
-    assert [p.name for p in rec.summary.parts] == ["Voz", "Contralto", "Tenor", "Baixo"]
-    assert [p.partName for p in load_score(xml).parts] == ["Voz", "Contralto", "Tenor", "Baixo"]
+    rec = rename_parts(rec, ["Voz & Cia", "", "Tenor", "Baixo"])
+    assert [p.name for p in rec.summary.parts] == ["Voz & Cia", "Contralto", "Tenor", "Baixo"]
+    assert [p.partName for p in load_score(xml).parts] == ["Voz & Cia", "Contralto", "Tenor", "Baixo"]
     assert rec.summary_json.exists()
+    from partituralab.render import render_pages
+
+    assert len(render_pages(xml, width=600)) == 1  # continua desenhável depois de renomear
