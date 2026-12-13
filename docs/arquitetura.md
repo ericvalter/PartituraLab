@@ -99,5 +99,5 @@ e gera o relatório.
 1. ✅ Fundação: estrutura, formato de dados, comparação de motores.
 2. Reconhecimento completo: pré-processamento de fotos, várias páginas,
    modulações sem troca de armadura, testes com partituras reais.
-3. App Windows: abrir arquivo, ver original e resultado lado a lado, corrigir.
+3. 🚧 App Windows: abrir arquivo e ver original e resultado lado a lado (feito); corrigir à mão (a fazer).
 4. Reprodução com instrumentos sintetizados.
