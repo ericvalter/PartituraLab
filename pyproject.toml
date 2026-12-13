@@ -16,7 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # Motor de OMR principal (escolhido no passo 1)
-homr = ["homr>=1.0"]
+homr = ["homr[cpu]>=1.0"]  # [cpu] traz o onnxruntime
 # Aplicativo de desktop
 app = ["PySide6>=6.7", "verovio>=6.4", "resvg-py>=0.5"]
 # Ferramentas para gerar partituras de teste a partir de MusicXML
