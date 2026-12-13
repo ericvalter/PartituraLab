@@ -15,8 +15,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import cairosvg
 import numpy as np
+import resvg_py
 import verovio
 from PIL import Image, ImageFilter
 from music21 import chord, clef, instrument, key, layout, meter, note, stream, tempo, tie
@@ -125,15 +125,20 @@ EXAMPLES = {
 
 
 def render(musicxml: Path, png: Path, pdf: Path | None = None) -> None:
+    """Renderiza com Verovio (SVG) e rasteriza com resvg (wheel pronto no Windows).
+
+    O PDF, quando pedido, contém a imagem da página, como um PDF escaneado.
+    """
     tk = verovio.toolkit()
     # Página A4 a ~300 dpi, escala próxima de uma partitura impressa
     tk.setOptions({"pageWidth": 2100, "pageHeight": 2970, "scale": 45, "adjustPageHeight": True,
                    "header": "none", "footer": "none"})
     tk.loadFile(str(musicxml))
-    svg = tk.renderToSVG(1).encode()
-    cairosvg.svg2png(bytestring=svg, write_to=str(png), output_width=2480, background_color="white")
+    svg = tk.renderToSVG(1)
+    png.write_bytes(bytes(resvg_py.svg_to_bytes(svg_string=svg, width=2480, background="white")))
     if pdf is not None:
-        cairosvg.svg2pdf(bytestring=svg, write_to=str(pdf))
+        with Image.open(png) as img:
+            img.convert("RGB").save(pdf, resolution=300)
 
 
 def degrade(png: Path, out: Path, seed: int = 0) -> None:
