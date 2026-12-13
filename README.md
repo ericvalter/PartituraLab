@@ -16,10 +16,15 @@ Requer Python 3.11 ou mais novo.
 ```powershell
 git clone https://github.com/ericvalter/PartituraLab.git
 cd PartituraLab
-python -m venv .venv
-.venv\Scripts\activate
-pip install -e ".[homr,app,dev]"
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[homr,app,dev]"
+.\.venv\Scripts\python.exe -m partituralab.app   # abre o app
 ```
+
+No Windows, use `py` em vez de `python`: o comando `python` costuma ser só
+um atalho para a Microsoft Store. Com o ambiente ativado
+(`.\.venv\Scripts\Activate.ps1`), os comandos `partituralab` e
+`partituralab-app` também funcionam direto.
 
 Na primeira execução o homr baixa os modelos de rede neural.
 
