@@ -8,6 +8,7 @@ from pathlib import Path
 
 from music21 import stream, tempo
 
+from .editing import ScoreEditor, ensure_note_ids
 from .analysis import load_score, merge_pages, summarize
 from .ingest import load_pages
 from .model import ScoreSummary
@@ -57,6 +58,7 @@ def recognize(
     score, warnings = postprocess(score, pages[0] if pages else None, report)
     musicxml = outdir / f"{source.stem}.{engine_name}.musicxml"
     score.write("musicxml", fp=str(musicxml))
+    ensure_note_ids(musicxml)  # o app usa os ids para saber em que nota o usuário clicou
 
     summary = summarize(score)
     summary.warnings = warnings
@@ -97,12 +99,6 @@ def postprocess(
 
 def rename_parts(recognition: Recognition, names: list[str]) -> Recognition:
     """Troca os nomes das partes no MusicXML e refaz o resumo (nomes vazios ficam como estão)."""
-    score = load_score(recognition.musicxml)
-    for part, name in zip(score.parts, names):
-        if name.strip():
-            part.partName = name.strip()
-    score.write("musicxml", fp=str(recognition.musicxml))
-    summary = summarize(score)
-    summary.warnings = recognition.summary.warnings
-    summary.save_json(recognition.summary_json)
-    return Recognition(recognition.musicxml, recognition.summary_json, summary)
+    editor = ScoreEditor(recognition.musicxml, recognition.summary_json, recognition.summary.warnings)
+    editor.rename_parts(names)
+    return Recognition(recognition.musicxml, recognition.summary_json, editor.summary())

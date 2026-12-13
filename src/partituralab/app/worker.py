@@ -8,12 +8,12 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 
 from partituralab.pipeline import recognize
-from partituralab.render import render_pages
+from partituralab.render import render_layout
 
 
 class RecognitionWorker(QObject):
     progress = Signal(str)
-    #: (resultado do pipeline, lista de PNGs da partitura reconhecida)
+    #: (resultado do pipeline, páginas desenhadas da leitura com a posição de cada nota)
     finished = Signal(object, list)
     failed = Signal(str)
 
@@ -28,7 +28,7 @@ class RecognitionWorker(QObject):
             result = recognize(self.source, self.outdir, self.engine, progress=self.progress.emit)
             self.progress.emit("Desenhando a partitura reconhecida...")
             try:
-                pages = render_pages(result.musicxml)
+                pages = render_layout(result.musicxml)
             except Exception:  # a leitura deu certo; só o desenho falhou
                 traceback.print_exc()
                 pages = []

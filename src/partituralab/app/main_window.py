@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread
-from PySide6.QtGui import QAction, QKeySequence, QPixmap
+from PySide6.QtGui import QAction, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -30,14 +30,18 @@ from PySide6.QtWidgets import (
 
 from partituralab.ingest import load_pages
 from partituralab.model import ScoreSummary
-from partituralab.pipeline import rename_parts
-from partituralab.render import describe_key_signature, render_pages
+from partituralab.editing import EditError, ScoreEditor
+from partituralab.pipeline import Recognition
+from partituralab.render import RenderedPage, describe_key_signature, render_layout
 
+from .note_editor import NoteEditorPanel
 from .page_view import PageView
 from .worker import RecognitionWorker
 
 FILE_FILTER = "Partituras (*.pdf *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp);;Todos os arquivos (*)"
 PREVIEW_DPI = 150
+#: Distância máxima (pixels da imagem desenhada) entre o clique e a nota.
+CLICK_RADIUS = 45
 
 
 class MainWindow(QMainWindow):
@@ -46,6 +50,9 @@ class MainWindow(QMainWindow):
         self.engine = engine
         self.source: Path | None = None
         self.result = None
+        self.editor: ScoreEditor | None = None
+        self.layout_pages: list[RenderedPage] = []
+        self.selected: str | None = None
         self._thread: QThread | None = None
         self._worker: RecognitionWorker | None = None
         self._workdir = Path(tempfile.mkdtemp(prefix="partituralab_"))
@@ -78,6 +85,13 @@ class MainWindow(QMainWindow):
         self.rename_action.setEnabled(False)
         bar.addAction(self.rename_action)
 
+        self.undo_action = QAction("Desfazer", self, shortcut=QKeySequence.Undo)
+        self.undo_action.triggered.connect(lambda: self._history("undo"))
+        bar.addAction(self.undo_action)
+        self.redo_action = QAction("Refazer", self, shortcut=QKeySequence("Ctrl+Y"))
+        self.redo_action.triggered.connect(lambda: self._history("redo"))
+        bar.addAction(self.redo_action)
+
         bar.addSeparator()
         for text, slot in (
             ("Ajustar à largura", lambda: self._for_views(PageView.fit_width)),
@@ -92,13 +106,30 @@ class MainWindow(QMainWindow):
         self.original_view = PageView()
         self.recognized_view = PageView()
         self.summary = QTextBrowser()
-        self.summary.setMinimumWidth(260)
+        self.note_panel = NoteEditorPanel()
+        self.note_panel.apply_requested.connect(self._apply_change)
+        self.note_panel.action_requested.connect(self._note_action)
+        self.recognized_view.clicked.connect(self._on_score_clicked)
+        for key, slot in (
+            (Qt.Key_Left, lambda: self._select_neighbor(-1)),
+            (Qt.Key_Right, lambda: self._select_neighbor(1)),
+            (Qt.Key_Up, lambda: self._move_step(1)),
+            (Qt.Key_Down, lambda: self._move_step(-1)),
+            (Qt.Key_Delete, lambda: self._note_action("delete")),
+        ):
+            QShortcut(QKeySequence(key), self.recognized_view, slot)
+
+        side = QSplitter(Qt.Vertical)
+        side.addWidget(self._titled("Correção", self.note_panel))
+        side.addWidget(self._titled("Resumo", self.summary))
+        side.setSizes([380, 520])
+        side.setMinimumWidth(300)
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(self._titled("Original", self.original_view))
         splitter.addWidget(self._titled(f"Leitura do motor ({self.engine})", self.recognized_view))
-        splitter.addWidget(self._titled("Resumo", self.summary))
-        splitter.setSizes([560, 560, 280])
+        splitter.addWidget(side)
+        splitter.setSizes([540, 540, 320])
         self.setCentralWidget(splitter)
 
         self.status_label = QLabel()
@@ -134,8 +165,10 @@ class MainWindow(QMainWindow):
             return
         self.source = path
         self.result = None
-        self.save_action.setEnabled(False)
-        self.rename_action.setEnabled(False)
+        self.editor = None
+        self.layout_pages = []
+        self._select(None)
+        self._update_actions()
         self.recognized_view.clear()
         self.summary.clear()
         self.setWindowTitle(f"PartituraLab — {path.name}")
@@ -166,43 +199,138 @@ class MainWindow(QMainWindow):
         self._thread.finished.connect(self._cleanup_thread)
         self._thread.start()
 
-    def _on_finished(self, result, pages: list[bytes]) -> None:
-        pixmaps = self._show_result(result, pages)
-        self.save_action.setEnabled(True)
-        self.rename_action.setEnabled(True)
-        if pixmaps:
-            self._set_idle("Leitura concluída. Confira a partitura reconhecida com a original.")
+    def _on_finished(self, result, pages: list[RenderedPage]) -> None:
+        try:
+            self.editor = ScoreEditor(result.musicxml, result.summary_json, result.summary.warnings)
+        except Exception as exc:  # sem editor o resto ainda funciona
+            self.editor = None
+            self._show_error(f"A correção manual não está disponível:\n{exc}")
+        self._show_result(result, pages)
+        self._update_actions()
+        if pages:
+            self._set_idle("Leitura concluída. Clique numa nota da leitura para corrigi-la.")
         else:
             self._set_idle(
                 "Leitura concluída, mas não foi possível desenhar a partitura. "
                 "O resumo e o MusicXML estão disponíveis."
             )
 
-    def _show_result(self, result, pages: list[bytes]) -> list[QPixmap]:
+    def _show_result(self, result, pages: list[RenderedPage], keep_view: bool = False) -> None:
         self.result = result
+        self.layout_pages = pages
         pixmaps = []
-        for png in pages:
+        for page in pages:
             pixmap = QPixmap()
-            pixmap.loadFromData(png, "PNG")
+            pixmap.loadFromData(page.png, "PNG")
             pixmaps.append(pixmap)
-        self.recognized_view.set_pages(pixmaps)
+        self.recognized_view.set_pages(pixmaps, keep_view=keep_view)
         self.summary.setHtml(summary_html(result.summary))
-        return pixmaps
+
+    def _update_actions(self) -> None:
+        ready = self.result is not None
+        self.save_action.setEnabled(ready)
+        self.rename_action.setEnabled(ready and self.editor is not None)
+        self.undo_action.setEnabled(self.editor is not None and self.editor.can_undo())
+        self.redo_action.setEnabled(self.editor is not None and self.editor.can_redo())
+
+    # ---- correção manual -------------------------------------------------------
+
+    def _on_score_clicked(self, page: int, x: float, y: float) -> None:
+        if self.editor is None or page >= len(self.layout_pages):
+            return
+        best, best_distance = None, CLICK_RADIUS**2
+        for note_id, (nx, ny) in self.layout_pages[page].notes.items():
+            distance = (nx - x) ** 2 + (ny - y) ** 2
+            if distance < best_distance:
+                best, best_distance = note_id, distance
+        self._select(best)
+        self.recognized_view.setFocus()
+
+    def _select(self, note_id: str | None, scroll: bool = False) -> None:
+        if self.editor is None or note_id not in self.editor.note_ids():
+            note_id = None
+        self.selected = note_id
+        if note_id is None:
+            self.recognized_view.mark(None)
+            self.note_panel.show_note(None)
+            return
+        info = self.editor.info(note_id)
+        self.note_panel.show_note(info, self._fill_text(note_id))
+        for number, page in enumerate(self.layout_pages):
+            if note_id in page.notes:
+                self.recognized_view.mark(number, *page.notes[note_id], scroll=scroll)
+                return
+        self.recognized_view.mark(None)
+
+    def _fill_text(self, note_id: str) -> str:
+        filled, expected = self.editor.measure_fill(note_id)
+        if expected is None or filled == expected:
+            return ""
+        word = "faltam" if filled < expected else "sobram"
+        return f"<span style='color:#b00'>Este compasso: {word} {abs(expected - filled)} tempo(s) de semínima nesta voz.</span>"
+
+    def _select_neighbor(self, step: int) -> None:
+        if self.editor is not None and self.selected is not None:
+            neighbor = self.editor.neighbor(self.selected, step)
+            if neighbor is not None:
+                self._select(neighbor, scroll=True)
+
+    def _move_step(self, direction: int) -> None:
+        """Sobe/desce um grau, com a alteração da armadura (↑/↓)."""
+        if self.editor is None or self.selected is None:
+            return
+        info = self.editor.info(self.selected)
+        if info.is_rest:
+            return
+        steps = "CDEFGAB"
+        index = steps.index(info.step) + direction
+        octave = info.octave + index // 7
+        step = steps[index % 7]
+        self._apply_change((step, self.editor.key_alter_at(self.selected, step), octave), None)
+
+    def _apply_change(self, pitch, duration) -> None:
+        if self.selected is not None:
+            self._edit(lambda e: e.change(self.selected, pitch=pitch, duration=duration), self.selected)
+
+    def _note_action(self, action: str) -> None:
+        if self.editor is None or self.selected is None:
+            return
+        note_id = self.selected
+        if action == "rest":
+            self._edit(lambda e: e.to_rest(note_id), note_id)
+        elif action == "delete":
+            neighbor = self.editor.neighbor(note_id, 1) or self.editor.neighbor(note_id, -1)
+            self._edit(lambda e: e.delete(note_id), neighbor)
+        elif action in ("insert_note", "insert_rest"):
+            self._edit(lambda e: e.insert_after(note_id, rest=action == "insert_rest"))
+
+    def _history(self, which: str) -> None:
+        if self.editor is not None:
+            self._edit(lambda e: getattr(e, which)(), self.selected)
+
+    def _edit(self, change, select: str | None = None) -> None:
+        """Aplica uma edição, regrava resumo e desenho e reseleciona a nota."""
+        try:
+            new_id = change(self.editor)
+            summary = self.editor.summary()
+            pages = render_layout(self.editor.musicxml)
+        except EditError as exc:
+            self._show_error(str(exc))
+            return
+        except Exception as exc:
+            self._show_error(f"Não foi possível aplicar a correção:\n{exc}")
+            return
+        self._show_result(Recognition(self.result.musicxml, self.result.summary_json, summary), pages, keep_view=True)
+        self._update_actions()
+        self._select(new_id if isinstance(new_id, str) else select)
+        self.statusBar().showMessage("Correção aplicada (Ctrl+Z desfaz).", 4000)
 
     def rename_voices(self) -> None:
-        if self.result is None:
+        if self.result is None or self.editor is None:
             return
         names = ask_part_names(self, [p.name for p in self.result.summary.parts])
-        if names is None:
-            return
-        try:
-            result = rename_parts(self.result, names)
-            pages = render_pages(result.musicxml)
-        except Exception as exc:
-            self._show_error(f"Não foi possível renomear as vozes:\n{exc}")
-            return
-        self._show_result(result, pages)
-        self.statusBar().showMessage("Nomes das vozes atualizados.", 5000)
+        if names is not None:
+            self._edit(lambda e: e.rename_parts(names), self.selected)
 
     def _on_failed(self, message: str) -> None:
         self._set_idle("O reconhecimento falhou.")

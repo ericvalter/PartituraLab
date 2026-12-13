@@ -67,3 +67,48 @@ def test_dialogo_de_nomes_devolve_os_campos(monkeypatch):
     assert main_window.ask_part_names(None, ["Voz 1", "Voz 2"]) == ["Voz 1", "Voz 2"]
     monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.Rejected)
     assert main_window.ask_part_names(None, ["Voz 1"]) is None
+
+
+def test_clique_na_nota_corrige_e_desfaz(tmp_path):
+    """Fluxo do app: clicar no Si do c. 18 (baixo), corrigir para Si𝄫, desfazer."""
+    from pathlib import Path
+
+    from PySide6.QtWidgets import QApplication
+
+    from partituralab.analysis import load_score
+    from partituralab.app import main_window
+    from partituralab.editing import ensure_note_ids
+    from partituralab.pipeline import Recognition, postprocess
+    from partituralab.render import render_layout
+
+    app = QApplication.instance() or QApplication([])
+    score, _ = postprocess(load_score(Path(__file__).parent / "dados" / "bem-junto-a-cristo.homr.musicxml"))
+    xml = tmp_path / "hino.musicxml"
+    score.write("musicxml", fp=str(xml))
+    ensure_note_ids(xml)
+    resumo = tmp_path / "hino.resumo.json"
+    rec = Recognition(xml, resumo, summarize_file(xml))
+    window = main_window.MainWindow()
+    pages = render_layout(xml)
+    window._on_finished(rec, pages)
+
+    editor = window.editor
+    alvo = [i for i in editor.note_ids() if editor.info(i).part_name == "Baixo" and editor.info(i).measure == "18"][2]
+    page = next(n for n, p in enumerate(pages) if alvo in p.notes)
+    x, y = pages[page].notes[alvo]
+    window._on_score_clicked(page, x + 10, y - 8)  # clique perto da cabeça da nota
+    assert window.selected == alvo
+    assert "Si2" in window.note_panel.title.text()
+
+    window.note_panel.alter.setCurrentIndex(0)  # dobrado bemol
+    window.note_panel.apply_button.click()
+    assert "Si𝄫2" in window.note_panel.title.text()
+    assert "B--2" in resumo.read_text(encoding="utf-8")
+    assert window.undo_action.isEnabled()
+
+    window.undo_action.trigger()
+    assert "Si2" in window.note_panel.title.text()
+    window._select_neighbor(1)
+    assert window.selected != alvo
+    window.close()
+    app.processEvents()
