@@ -13,7 +13,7 @@ from .ingest import load_pages
 from .model import ScoreSummary
 from .omr import get_engine
 from .text_reading import read_tempo
-from .voices import looks_like_satb, split_satb
+from .voices import looks_like_choir, split_voices
 
 #: Nome que o homr dá a toda parte; não é um nome lido da partitura.
 PLACEHOLDER_NAMES = {"Voice"}
@@ -70,13 +70,13 @@ def postprocess(
     first_page: Path | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> tuple[stream.Score, list[str]]:
-    """Completa o que o motor não faz: vozes SATB, nomes das partes e andamento."""
+    """Completa o que o motor não faz: separa vozes, nomeia partes e lê o andamento."""
     report = progress or (lambda _message: None)
     warnings: list[str] = []
 
-    if looks_like_satb(score):
-        report("Separando as vozes (soprano, contralto, tenor, baixo)...")
-        split = split_satb(score)
+    if looks_like_choir(score):
+        report("Separando as vozes...")
+        split = split_voices(score)
         score = split.score
         for staff, number in split.unsplit_measures:
             warnings.append(f"Compasso {number} ({staff}): vozes não separadas, conferir.")
@@ -93,3 +93,16 @@ def postprocess(
         if bpm and first_measure is not None:
             first_measure.insert(0, tempo.MetronomeMark(number=bpm))
     return score, warnings
+
+
+def rename_parts(recognition: Recognition, names: list[str]) -> Recognition:
+    """Troca os nomes das partes no MusicXML e refaz o resumo (nomes vazios ficam como estão)."""
+    score = load_score(recognition.musicxml)
+    for part, name in zip(score.parts, names):
+        if name.strip():
+            part.partName = name.strip()
+    score.write("musicxml", fp=str(recognition.musicxml))
+    summary = summarize(score)
+    summary.warnings = recognition.summary.warnings
+    summary.save_json(recognition.summary_json)
+    return Recognition(recognition.musicxml, recognition.summary_json, summary)

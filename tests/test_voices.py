@@ -1,4 +1,4 @@
-"""Separação SATB e pós-processamento, medidos no hino 392 "Bem Junto a Cristo".
+"""Separação de vozes e pós-processamento, medidos no hino 392 "Bem Junto a Cristo".
 
 ``dados/bem-junto-a-cristo.homr.musicxml`` é a saída real do homr (PC do Eric);
 ``dados/bem-junto-a-cristo.gabarito.musicxml`` foi transcrito à mão da imagem.
@@ -12,7 +12,7 @@ from partituralab.analysis import load_score, summarize, summarize_file
 from partituralab.compare import compare
 from partituralab.pipeline import postprocess
 from partituralab.text_reading import parse_tempo
-from partituralab.voices import looks_like_satb, split_satb
+from partituralab.voices import looks_like_choir, split_voices
 
 DADOS = Path(__file__).parent / "dados"
 HOMR = DADOS / "bem-junto-a-cristo.homr.musicxml"
@@ -35,7 +35,7 @@ def test_hino_do_homr_vira_quatro_vozes_fieis_ao_gabarito():
 def test_unissono_e_ritmos_diferentes_na_mesma_pauta():
     # c. 3 do hino, pauta de fá: tenor F3 Bb3 Bb3, baixo Bb2 Gb2 Gb2(colcheia) Bb2(colcheia)
     score = load_score(HOMR)
-    split = split_satb(score).score
+    split = split_voices(score).score
     tenor, baixo = split.parts[2], split.parts[3]
 
     def notas(part, number):
@@ -66,7 +66,7 @@ def test_piano_com_acordes_cheios_nao_e_tratado_como_coral():
         [acorde("C5", "E5", "G5") for _ in range(4)],
         [acorde("C3", "G3") for _ in range(4)],
     )
-    assert not looks_like_satb(score)
+    assert not looks_like_choir(score)
     score, _ = postprocess(score)
     assert [p.partName for p in score.parts] == ["Parte 1", "Parte 2"]
 
@@ -77,7 +77,7 @@ def test_compasso_que_nao_cabe_em_duas_vozes_fica_inteiro_e_avisado():
         [acorde("E4", "C5"), acorde("E4", "C5"), acorde("C4", "E4", "G4"), acorde("E4", "C5")],
         [acorde("C3", "G3") for _ in range(4)],
     )
-    split = split_satb(score)
+    split = split_voices(score)
     assert split.unsplit_measures == [("Soprano/Contralto", 1)]
     soprano = split.score.parts[0].measure(1)
     assert len(soprano.recurse().notes) == 4  # nada se perde
@@ -90,3 +90,16 @@ def test_le_andamento_do_texto_do_ocr():
     assert parse_tempo(linhas) == 92.0
     assert parse_tempo([("♩ = 120", 0.1)]) == 120.0
     assert parse_tempo([("João 15:9", 0.95), ("=92", 0.9)]) is None  # rodapé não conta
+
+
+def test_usuario_renomeia_as_vozes(tmp_path):
+    from partituralab.pipeline import Recognition, rename_parts
+
+    score, _ = postprocess(load_score(HOMR))
+    xml = tmp_path / "hino.musicxml"
+    score.write("musicxml", fp=str(xml))
+    rec = Recognition(xml, tmp_path / "hino.resumo.json", summarize(score, estimate_key=False))
+    rec = rename_parts(rec, ["Voz", "", "Tenor", "Baixo"])
+    assert [p.name for p in rec.summary.parts] == ["Voz", "Contralto", "Tenor", "Baixo"]
+    assert [p.partName for p in load_score(xml).parts] == ["Voz", "Contralto", "Tenor", "Baixo"]
+    assert rec.summary_json.exists()

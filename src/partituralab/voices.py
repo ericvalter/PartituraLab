@@ -1,9 +1,10 @@
-"""Separa as vozes de um coral SATB escrito em duas pautas.
+"""Separa as vozes de um coral escrito em duas pautas (ex.: hinos SATB).
 
-Hinários escrevem soprano e contralto na pauta de sol e tenor e baixo na de
-fá, muitas vezes como acordes de duas notas com uma haste só. O homr devolve
-exatamente isso: duas partes com acordes. Aqui cada pauta vira duas partes
-(a nota de cima e a de baixo), resultando em quatro partes nomeadas.
+Hinários escrevem duas vozes na pauta de sol e duas na de fá, muitas vezes
+como acordes de duas notas com uma haste só. O homr devolve exatamente isso:
+duas partes com acordes. Aqui cada pauta vira duas partes (a nota de cima e a
+de baixo), resultando em quatro partes, nomeadas por padrão Soprano, Contralto, Tenor
+e Baixo. O usuário pode trocar os nomes no app.
 
 Regras da separação, compasso a compasso e por pauta:
 
@@ -24,17 +25,13 @@ import copy
 from dataclasses import dataclass, field
 from fractions import Fraction
 
-from music21 import chord, clef, instrument, note, stream
+from music21 import chord, clef, note, stream
 
-SATB_NAMES = (("Soprano", "Contralto"), ("Tenor", "Baixo"))
-SATB_INSTRUMENTS = (
-    (instrument.Soprano, instrument.Alto),
-    (instrument.Tenor, instrument.Bass),
-)
+VOICE_NAMES = (("Soprano", "Contralto"), ("Tenor", "Baixo"))
 
 
 @dataclass
-class SatbSplit:
+class VoiceSplit:
     score: stream.Score
     unsplit_measures: list[tuple[str, int]] = field(default_factory=list)  # (pauta, compasso)
 
@@ -48,7 +45,7 @@ class _Note:
     tie: object | None
 
 
-def looks_like_satb(score: stream.Score) -> bool:
+def looks_like_choir(score: stream.Score) -> bool:
     """Duas pautas (sol em cima, fá embaixo) com quase sempre 1 ou 2 notas soando.
 
     Distingue um coral de um piano, que tem acordes de 3+ notas com frequência.
@@ -70,16 +67,15 @@ def looks_like_satb(score: stream.Score) -> bool:
     return True
 
 
-def split_satb(score: stream.Score) -> SatbSplit:
+def split_voices(score: stream.Score) -> VoiceSplit:
     """Devolve uma nova partitura com quatro partes: Soprano, Contralto, Tenor, Baixo."""
-    result = SatbSplit(stream.Score())
+    result = VoiceSplit(stream.Score())
     if score.metadata is not None:
         result.score.metadata = copy.deepcopy(score.metadata)
-    for staff, names, instruments in zip(score.parts, SATB_NAMES, SATB_INSTRUMENTS):
+    for staff, names in zip(score.parts, VOICE_NAMES):
         upper, lower = (stream.Part(id=n) for n in names)
-        for part, name, inst in zip((upper, lower), names, instruments):
+        for part, name in zip((upper, lower), names):
             part.partName = name
-            part.insert(0, inst())
         for measure in staff.getElementsByClass(stream.Measure):
             up, low, ok = _split_measure(measure)
             if not ok:

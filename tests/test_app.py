@@ -55,3 +55,15 @@ def test_desenho_aceita_caminho_com_espacos_e_acentos(exemplos, tmp_path):
     destino.parent.mkdir()
     destino.write_bytes(exemplos["01_melodia_simples"].read_bytes())
     assert len(render_pages(destino, width=600)) == 1
+
+
+def test_dialogo_de_nomes_devolve_os_campos(monkeypatch):
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from partituralab.app import main_window
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.Accepted)
+    assert main_window.ask_part_names(None, ["Voz 1", "Voz 2"]) == ["Voz 1", "Voz 2"]
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.Rejected)
+    assert main_window.ask_part_names(None, ["Voz 1"]) is None
