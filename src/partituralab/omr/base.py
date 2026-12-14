@@ -88,6 +88,8 @@ class OmrEngine(ABC):
             stderr=subprocess.STDOUT,  # um só cano: dois poderiam travar se um enchesse
             stdin=subprocess.DEVNULL,
             text=True,
+            # No Windows, um motor de console chamado pelo app não abre janela preta.
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             encoding="utf-8",
             errors="replace",
         ) as process:

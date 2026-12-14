@@ -1,0 +1,68 @@
+name: instalador
+
+# Gera o instalador do Windows (PartituraLab-<versão>-setup.exe).
+# - Manualmente (aba Actions > instalador > Run workflow) ou em PRs que mexem no empacotamento:
+#   o Setup.exe fica nos "Artifacts" da execução.
+# - Ao criar uma tag v* (ex.: v0.1.0): o Setup.exe também vai para a página de Releases.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "installer/**"
+      - ".github/workflows/instalador.yml"
+      - "pyproject.toml"
+
+permissions:
+  contents: write  # publicar o Setup.exe na Release quando for tag
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Dependências
+        run: python -m pip install ".[homr,app]" pyinstaller
+      - name: Baixar os modelos do homr e do RapidOCR (entram no pacote)
+        run: homr --init
+      - name: Empacotar (PyInstaller)
+        working-directory: installer
+        run: pyinstaller partituralab.spec --noconfirm --distpath ..\dist --workpath ..\build
+      - name: Testar o pacote (ler e tocar uma partitura gerada)
+        shell: pwsh
+        run: |
+          python tools/gerar_partituras_teste.py amostras/geradas
+          $exe = "dist\PartituraLab\partituralab.exe"
+          & $exe reconhecer amostras\geradas\01_melodia_simples.png --motor homr -o teste
+          if ($LASTEXITCODE -ne 0) { throw "reconhecer falhou" }
+          $xml = Get-ChildItem teste -Recurse -Filter *.musicxml | Select-Object -First 1
+          & $exe tocar $xml.FullName -o teste\toque.mp3
+          if ($LASTEXITCODE -ne 0) { throw "tocar falhou" }
+          # O app (janela) precisa abrir e continuar aberto.
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $app = Start-Process dist\PartituraLab\PartituraLab.exe -PassThru
+          Start-Sleep -Seconds 20
+          if ($app.HasExited) { throw "o app fechou sozinho (código $($app.ExitCode))" }
+          Stop-Process -Id $app.Id
+      - name: Montar o instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer\partituralab.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup falhou" }
+          Get-ChildItem dist\*.exe | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PartituraLab-setup
+          path: dist/*-setup.exe
+          retention-days: 30
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*-setup.exe

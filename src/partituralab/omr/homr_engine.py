@@ -54,7 +54,8 @@ class HomrEngine(OmrEngine):
 
     name = "homr"
     env_var = "PARTITURALAB_HOMR"
-    default_commands = ("homr",)
+    # partituralab-homr: o homr empacotado no instalador do Windows (installer/).
+    default_commands = ("partituralab-homr", "homr")
 
     def _run(
         self, exe: str, source: Path, workdir: Path, timeout: int, progress: FractionCallback

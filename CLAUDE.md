@@ -41,6 +41,10 @@ PDF/imagem -> ingest.py -> omr/<motor>_engine.py -> MusicXML
   destaque da nota tocando), `note_editor.py` (painel "Correção"), `player.py` (toca pela saída de áudio padrão),
   `mix_panel.py` (painel "Vozes": tocar/silenciar, instrumento, volume, destacar uma voz).
 - `tests/dados/`: 1ª amostra real (hino 392): saída do homr + gabarito SATB transcrito à mão (imagem não versionada).
+- `installer/`: instalador Windows. `partituralab.spec` (PyInstaller, pasta com 3 exes: `PartituraLab.exe`,
+  `partituralab.exe`, `partituralab-homr.exe` = homr empacotado, achado por `HomrEngine` ao lado do app) +
+  `partituralab.iss` (Inno Setup). Montado em `.github/workflows/instalador.yml` (Windows; tag `v*` -> Release).
+  Modelos do homr/RapidOCR entram no pacote (`homr --init` antes); corpus do music21 fica de fora.
 - `tools/`: gerador de partituras de teste com gabarito e comparador de motores.
 
 ## Comandos
