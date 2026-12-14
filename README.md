@@ -16,14 +16,31 @@ Requer Python 3.11 ou mais novo.
 ```powershell
 git clone https://github.com/ericvalter/PartituraLab.git
 cd PartituraLab
-python -m venv .venv
-.venv\Scripts\activate
-pip install -e ".[homr,dev]"
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[homr,app,dev]"
+.\.venv\Scripts\python.exe -m partituralab.app   # abre o app
 ```
+
+No Windows, use `py` em vez de `python`: o comando `python` costuma ser só
+um atalho para a Microsoft Store. Com o ambiente ativado
+(`.\.venv\Scripts\Activate.ps1`), os comandos `partituralab` e
+`partituralab-app` também funcionam direto.
 
 Na primeira execução o homr baixa os modelos de rede neural.
 
-## Uso
+## Aplicativo
+
+```powershell
+partituralab-app
+```
+
+Clique em **Abrir partitura**, escolha um PDF ou uma imagem e aguarde a
+leitura. A janela mostra a original à esquerda, a partitura como o motor a leu
+no meio e o resumo (instrumentos, armaduras, modulação, compasso) à direita.
+**Salvar MusicXML** grava o resultado e o resumo JSON. Ctrl + roda do mouse
+aproxima ou afasta.
+
+## Linha de comando
 
 ```powershell
 # Reconhecer um PDF ou imagem (gera MusicXML + resumo JSON em .\saida)
@@ -65,7 +82,9 @@ src/partituralab/
   analysis.py    MusicXML -> resumo musical (music21)
   compare.py     fidelidade contra gabarito
   pipeline.py    fluxo completo
+  render.py      MusicXML -> imagens de página (Verovio + resvg)
   cli.py         linha de comando
+  app/           aplicativo de desktop (PySide6)
 tools/           geração de partituras de teste e comparação de motores
 tests/           testes automatizados
 docs/            arquitetura e avaliações

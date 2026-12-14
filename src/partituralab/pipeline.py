@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,7 +19,14 @@ class Recognition:
     summary: ScoreSummary
 
 
-def recognize(source: str | Path, outdir: str | Path, engine_name: str = "homr") -> Recognition:
+def recognize(
+    source: str | Path,
+    outdir: str | Path,
+    engine_name: str = "homr",
+    progress: Callable[[str], None] | None = None,
+) -> Recognition:
+    """Reconhece ``source``. ``progress`` recebe mensagens de andamento."""
+    report = progress or (lambda _message: None)
     source = Path(source)
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -26,11 +34,17 @@ def recognize(source: str | Path, outdir: str | Path, engine_name: str = "homr")
     work = outdir / f"_trabalho_{engine_name}"
 
     if engine.reads_pdf:
+        report(f"Reconhecendo com {engine_name}...")
         xml_files = [engine.recognize(source, work)]
     else:
+        report("Preparando páginas...")
         pages = load_pages(source, work / "paginas")
-        xml_files = [engine.recognize(page, work / page.stem) for page in pages]
+        xml_files = []
+        for number, page in enumerate(pages, start=1):
+            report(f"Reconhecendo página {number} de {len(pages)} com {engine_name}...")
+            xml_files.append(engine.recognize(page, work / page.stem))
 
+    report("Analisando o resultado...")
     score = merge_pages([load_score(x) for x in xml_files])
     musicxml = outdir / f"{source.stem}.{engine_name}.musicxml"
     score.write("musicxml", fp=str(musicxml))

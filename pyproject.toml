@@ -15,13 +15,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Motor de OMR principal avaliado no passo 1
-homr = ["homr>=1.0"]
+# Motor de OMR principal (escolhido no passo 1)
+homr = ["homr[cpu]>=1.0"]  # [cpu] traz o onnxruntime
+# Aplicativo de desktop
+app = ["PySide6>=6.7", "verovio>=6.4", "resvg-py>=0.5"]
 # Ferramentas para gerar partituras de teste a partir de MusicXML
 dev = ["pytest>=8", "verovio>=6.4", "resvg-py>=0.5", "numpy>=1.26"]
 
 [project.scripts]
 partituralab = "partituralab.cli:main"
+
+[project.gui-scripts]
+partituralab-app = "partituralab.app.main_window:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

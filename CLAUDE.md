@@ -1,0 +1,53 @@
+# PartituraLab — guia rápido
+
+Lê partituras (PDF/imagem) com OMR, extrai parâmetros musicais e, depois,
+vai tocá-las com instrumentos sintetizados. Alvo: Windows. Idioma do projeto
+(código, docs, mensagens ao usuário): português; identificadores em inglês.
+
+## Fluxo e onde fica cada coisa
+
+```
+PDF/imagem -> ingest.py -> omr/<motor>_engine.py -> MusicXML
+           -> analysis.py (music21) -> model.ScoreSummary (JSON)
+           -> app/ (PySide6) mostra original x leitura x resumo
+```
+
+- `src/partituralab/ingest.py`: PDF -> PNG 300 dpi; imagens -> PNG cinza.
+- `src/partituralab/omr/`: um adaptador por motor, todos `OmrEngine.recognize(img, pasta) -> MusicXML`.
+  Motor principal: **homr** (escolhido em `docs/avaliacao-motores.md`).
+- `src/partituralab/analysis.py`: MusicXML -> `ScoreSummary`; agrupa `PartStaff` por id (piano = 1 instrumento).
+- `src/partituralab/compare.py`: fidelidade contra gabarito (por pauta).
+- `src/partituralab/pipeline.py`: fluxo completo, com callback de progresso.
+- `src/partituralab/render.py`: MusicXML -> PNGs (Verovio + resvg); nomes de tonalidades em pt.
+- `src/partituralab/app/`: `main_window.py` (janela), `worker.py` (QThread), `page_view.py` (zoom/rolagem).
+- `tools/`: gerador de partituras de teste com gabarito e comparador de motores.
+
+## Comandos
+
+```bash
+pip install -e ".[homr,app,dev]"
+pytest -q                      # rápido (~2 s), não roda motores de OMR
+partituralab-app               # abre o app
+partituralab reconhecer arq.pdf --motor homr -o saida
+python tools/gerar_partituras_teste.py amostras/geradas
+python tools/comparar_motores.py amostras/geradas saida/comparacao --motores homr
+```
+
+Testes do app rodam sem tela com `QT_QPA_PLATFORM=offscreen` (já definido em `tests/test_app.py`).
+
+## Decisões (não rediscutir sem motivo novo)
+
+- MusicXML é o formato canônico; o resumo JSON é derivado.
+- Motores ficam atrás de `OmrEngine`; o resto do código só vê MusicXML.
+- Só dependências com wheel pronto para Windows (ex.: resvg-py em vez de cairosvg).
+- oemer descartado (quebra com libs atuais, ~4 min/página). Audiveris: só testável no Windows.
+
+## Limitações conhecidas
+
+- homr junta instrumentos diferentes numa parte com várias pautas e não lê nomes de instrumentos.
+- Modulação só é detectada por mudança de armadura; tonalidade estimada é única para a peça.
+
+## Como trabalhar aqui
+
+- Uma tarefa por PR, pequena. Atualize este arquivo quando mudar arquitetura ou decisão.
+- Rode `pytest -q` antes de cada commit; para mudanças no OMR, rode também `tools/comparar_motores.py`.
