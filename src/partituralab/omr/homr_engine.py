@@ -62,6 +62,7 @@ class HomrEngine(OmrEngine):
         image = workdir / source.name
         if image.resolve() != source.resolve():
             shutil.copy2(source, image)
-        self._call([exe, str(image)], timeout, cwd=workdir, on_line=HomrProgress(progress))
+        # --cache guarda a saída da rede de segmentação: page_layout a reaproveita para as cifras.
+        self._call([exe, "--cache", str(image)], timeout, cwd=workdir, on_line=HomrProgress(progress))
         progress(1.0)
         return self._find_output(workdir, image.stem)

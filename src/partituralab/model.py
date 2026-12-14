@@ -51,6 +51,15 @@ class TempoChange:
     text: str | None = None
 
 
+@dataclass(frozen=True)
+class ChordSymbolMark:
+    """Cifra escrita sobre a pauta (ex.: "Ab/C"), no compasso e tempo em que o acorde muda."""
+
+    measure: int
+    offset: float  # em semínimas desde o início do compasso
+    text: str
+
+
 @dataclass
 class PartSummary:
     name: str
@@ -68,6 +77,7 @@ class ScoreSummary:
     tempo_changes: list[TempoChange]
     estimated_key: str | None = None  # tonalidade estimada pela análise harmônica
     warnings: list[str] = field(default_factory=list)  # pontos para conferir à mão
+    chords: list[ChordSymbolMark] = field(default_factory=list)  # cifras, da parte de cima
 
     @property
     def instrument_count(self) -> int:

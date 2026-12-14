@@ -28,6 +28,26 @@ def render_pages(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[bytes
     return [page.png for page in render_layout(musicxml, width)]
 
 
+# Acidentes que o Verovio escreve nas cifras com a fonte musical (SMuFL). O resvg não lê
+# a fonte embutida no CSS do Verovio e desenharia quadradinhos; trocamos por ♭/♯ comuns.
+_SMUFL_TEXT = {  # figbass* (U+EA63..EA67), que o Verovio usa nas cifras, e accidental* (U+E260..E264)
+    "\uea63": "𝄫", "\uea64": "♭", "\uea65": "♮", "\uea66": "♯", "\uea67": "𝄪",
+    "\ue260": "♭", "\ue261": "♮", "\ue262": "♯", "\ue263": "𝄪", "\ue264": "𝄫",
+}  # fmt: skip
+_SMUFL_TSPAN = re.compile(
+    r'<tspan font-family="[^"]+" font-size="(\d+)px">([\uea63-\uea67\ue260-\ue264]+)</tspan>'
+)
+
+
+def _plain_accidentals(svg: str) -> str:
+    def plain(match: re.Match) -> str:
+        size = int(int(match.group(1)) * 0.56)  # a fonte musical é desenhada bem maior que o texto
+        text = "".join(_SMUFL_TEXT[c] for c in match.group(2))
+        return f'<tspan font-size="{size}px">{text}</tspan>'
+
+    return _SMUFL_TSPAN.sub(plain, svg)
+
+
 def new_toolkit():
     """Toolkit do Verovio que funciona em qualquer thread.
 
@@ -73,7 +93,7 @@ def render_layout(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[Rend
         raise ValueError(f"O Verovio não conseguiu desenhar {Path(musicxml).name}{detail}")
     pages = []
     for number in range(1, tk.getPageCount() + 1):
-        svg = tk.renderToSVG(number)
+        svg = _plain_accidentals(tk.renderToSVG(number))
         png = bytes(resvg_py.svg_to_bytes(svg_string=svg, width=width, background="white"))
         positions, height = note_positions(svg, width)
         pages.append(RenderedPage(png, width, height, positions))

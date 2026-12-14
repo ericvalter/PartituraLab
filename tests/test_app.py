@@ -29,6 +29,14 @@ def test_resumo_em_html_mostra_modulacao(exemplos):
     assert "Modulação" in html
 
 
+def test_resumo_em_html_mostra_cifras_por_compasso():
+    from partituralab.app.main_window import summary_html
+    from partituralab.model import ChordSymbolMark, ScoreSummary
+
+    resumo = ScoreSummary([], [], [], [], chords=[ChordSymbolMark(1, 0.0, "Db"), ChordSymbolMark(1, 2.0, "Ab/C")])
+    assert "Cifras (2)" in summary_html(resumo) and "c. 1: Db  Ab/C" in summary_html(resumo)
+
+
 def test_janela_abre_imagem(exemplos, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
 

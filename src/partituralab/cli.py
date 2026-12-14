@@ -59,6 +59,8 @@ def _print_overview(summary) -> None:
     print(f"Modulação (mudança de armadura): {'sim' if summary.has_modulation else 'não'}")
     for t in summary.tempo_changes:
         print(f"Andamento: c.{t.measure}: {t.bpm:g} bpm" if t.bpm else f"Andamento: c.{t.measure}: {t.text}")
+    if summary.chords:
+        print(f"Cifras ({len(summary.chords)}): " + " ".join(f"c.{c.measure}:{c.text}" for c in summary.chords))
     for w in summary.warnings:
         print(f"Conferir: {w}")
     if summary.estimated_key:

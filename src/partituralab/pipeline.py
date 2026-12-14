@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,10 +11,12 @@ from music21 import stream, tempo
 
 from .editing import ScoreEditor, ensure_note_ids
 from .analysis import load_score, merge_pages, summarize
+from .chords import add_chord_symbols, chord_marks, flat_letters, key_fifths, measure_infos, place_marks
 from .ingest import load_pages
 from .model import ScoreSummary
 from .omr import get_engine
-from .text_reading import read_tempo
+from .page_layout import read_systems
+from .text_reading import chord_boxes, read_tempo
 from .voices import looks_like_choir, split_voices
 
 #: Nome que o homr dá a toda parte; não é um nome lido da partitura.
@@ -24,7 +27,8 @@ PLACEHOLDER_NAMES = {"Voice"}
 _PREPARED = 3
 _OMR_DONE = 82
 _VOICES = 84
-_TEMPO = 96  # o OCR do andamento leva ~3 s
+_TEMPO = 90  # o OCR da página leva ~3 s
+_CHORDS = 97  # pautas do cache do homr (~1 s) + releitura de cada cifra
 _WRITING = 98
 
 
@@ -87,6 +91,13 @@ def recognize(
     done(_OMR_DONE)
     score = merge_pages([load_score(x) for x in xml_files])
     score, warnings = postprocess(score, pages[0] if pages else None, report, done)
+    if pages and engine_name == "homr":
+        report("Lendo as cifras...")
+        try:
+            warnings += read_chords(score, [x.parent / p.name for x, p in zip(xml_files, pages)], xml_files)
+        except Exception as error:  # cifra é extra: um erro aqui não pode perder a leitura das notas
+            warnings.append(f"Cifras não lidas ({error}).")
+    done(_CHORDS)
     done(_WRITING)
     musicxml = outdir / f"{source.stem}.{engine_name}.musicxml"
     score.write("musicxml", fp=str(musicxml))
@@ -132,6 +143,49 @@ def postprocess(
         if bpm and first_measure is not None:
             first_measure.insert(0, tempo.MetronomeMark(number=bpm))
     return score, warnings
+
+
+def read_chords(score: stream.Score, page_images: list[Path], page_xmls: list[Path]) -> list[str]:
+    """Lê as cifras de cada página e grava no ``score``; devolve avisos.
+
+    ``page_images`` são as imagens que o homr leu (com o cache dele ao lado) e
+    ``page_xmls``, o MusicXML bruto de cada página, que diz quantos compassos há
+    em cada sistema e quantas pautas cada sistema tem.
+    """
+    infos = measure_infos(score)
+    numbers = [m.number for m in score.parts[0].getElementsByClass(stream.Measure)] if score.parts else []
+    flats = flat_letters(key_fifths(score))
+    warnings: list[str] = []
+    placed = []
+    for page_number, (image, xml) in enumerate(zip(page_images, page_xmls), start=1):
+        staves, counts = system_layout(xml)
+        systems = read_systems(image, staves)
+        if systems is None or len(systems) != len(counts):
+            warnings.append(f"Página {page_number}: não deu para localizar as pautas; cifras não lidas.")
+            numbers = numbers[sum(counts):]
+            continue
+        rows = []
+        for count in counts:
+            rows.append([infos[n] for n in numbers[:count] if n in infos])
+            numbers = numbers[count:]
+        for index, boxes in enumerate(chord_boxes(image, systems)):
+            placed += place_marks(chord_marks(boxes, index, flats), systems, rows)
+    add_chord_symbols(score, placed)
+    return warnings
+
+
+def system_layout(musicxml: Path) -> tuple[int, list[int]]:
+    """Pautas por sistema e compassos em cada sistema, lidos do MusicXML bruto do motor."""
+    root = ET.parse(musicxml).getroot()
+    parts = root.findall("part")
+    staves = sum(max((int(s.text or 1) for s in p.iter("staves")), default=1) for p in parts)
+    counts: list[int] = []
+    for measure in parts[0].findall("measure") if parts else []:
+        new_system = any(p.get("new-system") == "yes" for p in measure.findall("print"))
+        if new_system or not counts:
+            counts.append(0)
+        counts[-1] += 1
+    return staves, counts
 
 
 def rename_parts(recognition: Recognition, names: list[str]) -> Recognition:

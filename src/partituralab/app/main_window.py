@@ -451,6 +451,13 @@ def summary_html(summary: ScoreSummary) -> str:
             bpm = f"{t.bpm:g} bpm" if t.bpm else ""
             rows.append(f"<li>compasso {t.measure}: {esc(' '.join(x for x in (t.text or '', bpm) if x))}</li>")
         rows.append("</ul>")
+    if summary.chords:
+        rows.append(f"<h3>Cifras ({len(summary.chords)})</h3><p>")
+        by_measure: dict[int, list[str]] = {}
+        for c in summary.chords:
+            by_measure.setdefault(c.measure, []).append(c.text)
+        rows.append("<br>".join(f"c. {m}: {esc('  '.join(texts))}" for m, texts in by_measure.items()))
+        rows.append("</p>")
     return "".join(rows)
 
 

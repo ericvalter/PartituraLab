@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from music21 import chord, converter, key, meter, note, stream, tempo
+from music21 import chord, converter, harmony, key, meter, note, stream, tempo
 
-from .model import Event, KeyChange, PartSummary, ScoreSummary, TempoChange, TimeChange
+from .chords import from_figure
+from .model import ChordSymbolMark, Event, KeyChange, PartSummary, ScoreSummary, TempoChange, TimeChange
 
 
 def load_score(path: str | Path) -> stream.Score:
@@ -46,7 +47,8 @@ def summarize(score: stream.Score, estimate_key: bool = True) -> ScoreSummary:
         except Exception:  # análise pode falhar em partituras muito curtas
             estimated = None
 
-    return ScoreSummary(parts, key_changes, time_changes, tempo_changes, estimated)
+    chords = [_chord_mark(c) for c in first_part.recurse().getElementsByClass(harmony.ChordSymbol)]
+    return ScoreSummary(parts, key_changes, time_changes, tempo_changes, estimated, chords=chords)
 
 
 def summarize_file(path: str | Path) -> ScoreSummary:
@@ -126,7 +128,7 @@ def _summarize_part(staves: list[stream.Part], index: int) -> PartSummary:
 def _events(staff: stream.Part, staff_number: int) -> list[Event]:
     events: list[Event] = []
     for element in staff.recurse().notesAndRests:
-        if element.duration.isGrace:
+        if element.duration.isGrace or isinstance(element, harmony.Harmony):  # cifra não é nota
             continue
         measure = element.getContextByClass(stream.Measure)
         if isinstance(element, chord.Chord):
@@ -148,6 +150,12 @@ def _events(staff: stream.Part, staff_number: int) -> list[Event]:
             )
         )
     return events
+
+
+def _chord_mark(symbol: harmony.ChordSymbol) -> ChordSymbolMark:
+    measure = symbol.getContextByClass(stream.Measure)
+    offset = float(symbol.getOffsetInHierarchy(measure)) if measure is not None else 0.0
+    return ChordSymbolMark(_measure_of(symbol), offset, from_figure(symbol.figure))
 
 
 def _measure_of(element) -> int:
