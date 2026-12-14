@@ -4,7 +4,7 @@ Exemplos:
     partituralab reconhecer minha_partitura.pdf --motor homr -o saida
     partituralab resumir saida/minha_partitura.homr.musicxml
     partituralab comparar gabarito.musicxml saida/minha_partitura.homr.musicxml
-    partituralab tocar saida/minha_partitura.homr.musicxml -o minha_partitura.wav --instrumento Órgão
+    partituralab tocar saida/minha_partitura.homr.musicxml -o minha_partitura.mp3 --instrumento Órgão --destacar 1
 """
 
 from __future__ import annotations
@@ -34,11 +34,14 @@ def main(argv: list[str] | None = None) -> int:
     cmp_.add_argument("gabarito")
     cmp_.add_argument("reconhecido")
 
-    toc = sub.add_parser("tocar", help="gera um WAV tocando o MusicXML com instrumentos sintetizados")
+    toc = sub.add_parser("tocar", help="gera WAV, MP3 ou MIDI tocando o MusicXML com instrumentos sintetizados")
     toc.add_argument("musicxml")
-    toc.add_argument("-o", "--saida", help="arquivo .wav (padrão: mesmo nome do MusicXML)")
+    toc.add_argument("-o", "--saida", help="arquivo .wav, .mp3 ou .mid (padrão: .wav com o nome do MusicXML)")
     toc.add_argument("--instrumento", default="Piano", help="Piano, Órgão, Cordas, Flauta ou 'Coro (aah)'")
     toc.add_argument("--velocidade", type=float, default=1.0, help="multiplica o andamento (ex.: 0.8)")
+    toc.add_argument("--vozes", help="só estas partes, contando de 1 de cima para baixo (ex.: 1,3)")
+    toc.add_argument("--destacar", type=int, help="parte em destaque (de 1 em diante); as outras ficam baixas")
+    toc.add_argument("--fundo", type=float, default=15, help="volume %% das outras vozes no destaque (padrão 15)")
 
     args = parser.parse_args(argv)
 
@@ -61,15 +64,25 @@ def main(argv: list[str] | None = None) -> int:
 def _play_to_wav(args) -> int:
     from pathlib import Path
 
+    from .export import save
     from .playback import build_timeline
-    from .synth import INSTRUMENTS, render, write_wav
+    from .synth import INSTRUMENTS, VoiceMix
 
     if args.instrumento not in INSTRUMENTS:
         print(f"Instrumento desconhecido: {args.instrumento}. Opções: {', '.join(INSTRUMENTS)}")
         return 2
     timeline = build_timeline(args.musicxml, speed=args.velocidade)
+    chosen = {int(n) - 1 for n in args.vozes.split(",")} if args.vozes else None
+    mix = {}
+    for part in range(len(timeline.part_names)):
+        volume = 1.0 if args.destacar in (None, part + 1) else args.fundo / 100
+        mix[part] = VoiceMix(args.instrumento, volume, chosen is None or part in chosen)
     target = Path(args.saida or Path(args.musicxml).with_suffix(".wav"))
-    write_wav(target, render(timeline, args.instrumento))
+    try:
+        save(target, timeline, mix)
+    except (ValueError, RuntimeError) as exc:
+        print(exc)
+        return 2
     print(f"{len(timeline.sounds)} notas, {timeline.duration:.1f} s -> {target}")
     return 0
 

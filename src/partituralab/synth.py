@@ -43,17 +43,36 @@ INSTRUMENTS: dict[str, Instrument] = {
 DEFAULT_INSTRUMENT = "Piano"
 
 
-def render(
-    timeline: Timeline,
-    instruments: str | dict[int, str] = DEFAULT_INSTRUMENT,
-    rate: int = DEFAULT_RATE,
-) -> np.ndarray:
-    """Áudio mono em float32 (-1..1). ``instruments``: um nome para todas as partes ou {parte: nome}."""
+@dataclass(frozen=True)
+class VoiceMix:
+    """Como tocar uma parte: instrumento, volume (0 a 1) e se toca."""
+
+    instrument: str = DEFAULT_INSTRUMENT
+    volume: float = 1.0
+    enabled: bool = True
+
+
+#: Um instrumento para todas as partes, ou uma regulagem por parte ({índice: VoiceMix});
+#: parte que não está no dicionário toca com o padrão.
+Mix = str | dict[int, VoiceMix]
+
+
+def voice_mix(mix: Mix, part: int) -> VoiceMix:
+    if isinstance(mix, str):
+        return VoiceMix(mix)
+    return mix.get(part, VoiceMix())
+
+
+def render(timeline: Timeline, mix: Mix = DEFAULT_INSTRUMENT, rate: int = DEFAULT_RATE) -> np.ndarray:
+    """Áudio mono em float32 (-1..1), já normalizado."""
     tail = max(i.release for i in INSTRUMENTS.values())
     out = np.zeros(int((timeline.duration + tail) * rate) + 1, dtype=np.float32)
     for sound in timeline.sounds:
-        name = instruments if isinstance(instruments, str) else instruments.get(sound.part, DEFAULT_INSTRUMENT)
-        tone = _tone(INSTRUMENTS.get(name, INSTRUMENTS[DEFAULT_INSTRUMENT]), sound.midi, sound.end - sound.start, rate)
+        voice = voice_mix(mix, sound.part)
+        if not voice.enabled or voice.volume <= 0:
+            continue
+        instrument = INSTRUMENTS.get(voice.instrument, INSTRUMENTS[DEFAULT_INSTRUMENT])
+        tone = _tone(instrument, sound.midi, sound.end - sound.start, rate) * voice.volume
         begin = int(sound.start * rate)
         end = min(begin + len(tone), len(out))
         out[begin:end] += tone[: end - begin]

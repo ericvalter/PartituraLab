@@ -241,9 +241,9 @@ def test_tocar_destaca_as_notas_e_comeca_na_selecionada(tmp_path, monkeypatch):
     monkeypatch.setattr(window.player, "play", lambda start: chamadas.append(("play", start)))
     monkeypatch.setattr(type(window.player), "loaded", property(lambda self: False))
     window._select("n2")  # 2ª nota do soprano: começa depois da mínima inicial (♩ = 92)
-    window.instrument_box.setCurrentText("Órgão")
+    window.mix_panel.set_all_instruments("Órgão")
     window.toggle_play()
-    assert chamadas[0] == ("load", "Órgão")
+    assert chamadas[0][0] == "load" and chamadas[0][1][0].instrument == "Órgão"
     assert chamadas[1][0] == "play" and abs(chamadas[1][1] - 120 / 92) < 1e-6
 
     def destaques():
@@ -273,3 +273,31 @@ def test_sem_saida_de_audio_avisa(monkeypatch):
     monkeypatch.setattr("PySide6.QtMultimedia.QMediaDevices.defaultAudioOutput", lambda: SemDispositivo())
     with pytest.raises(player.PlaybackError, match="saída de áudio"):
         player._output_format()
+
+
+def test_painel_de_vozes_silencia_e_destaca():
+    from PySide6.QtWidgets import QApplication
+
+    from partituralab.app.mix_panel import MixPanel
+
+    QApplication.instance() or QApplication([])
+    panel = MixPanel()
+    avisos = []
+    panel.changed.connect(lambda: avisos.append(1))
+    panel.set_parts(["Soprano", "Contralto", "Tenor", "Baixo"])
+    assert [v.volume for v in panel.mix().values()] == [1, 1, 1, 1]
+
+    panel._rows[1][0].setChecked(False)  # silencia o contralto
+    assert panel.enabled_parts() == {0, 2, 3}
+    panel._rows[2][3].click()  # destaca o tenor
+    assert panel.highlighted() == 2
+    mix = panel.mix()
+    assert mix[2].volume == 1 and mix[0].volume == 0.15 and not mix[1].enabled
+    panel._rows[2][3].click()  # clicar de novo tira o destaque
+    assert panel.highlighted() == -1 and panel.mix()[0].volume == 1
+    panel._rows[3][1].setCurrentText("Cordas")
+    assert panel.mix()[3].instrument == "Cordas"
+    assert avisos
+
+    panel.set_parts(["S", "C", "T", "B"])  # mesmo número de partes: mantém as regulagens
+    assert panel.enabled_parts() == {0, 2, 3} and panel._rows[0][0].text() == "S"

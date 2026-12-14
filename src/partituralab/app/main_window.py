@@ -36,9 +36,11 @@ from partituralab.editing import EditError, ScoreEditor
 from partituralab.pipeline import Recognition
 from partituralab.playback import Timeline, build_timeline
 from partituralab.render import RenderedPage, describe_key_signature, render_layout
-from partituralab.synth import INSTRUMENTS
+from partituralab import export
+from partituralab.export import FORMATS as EXPORT_FORMATS
 
 from .note_editor import NoteEditorPanel
+from .mix_panel import MixPanel
 from .page_view import PageView
 from .player import PlaybackError, ScorePlayer
 from .worker import RecognitionWorker
@@ -48,6 +50,8 @@ PREVIEW_DPI = 150
 #: Distância máxima (pixels da imagem desenhada) entre o clique e a nota.
 CLICK_RADIUS = 45
 #: Velocidades oferecidas para tocar (fração do andamento escrito).
+EXPORT_FILTER = "MP3 (*.mp3);;MIDI (*.mid);;WAV (*.wav)"
+EXPORT_SUFFIX_BY_FILTER = {"MP3 (*.mp3)": ".mp3", "MIDI (*.mid)": ".mid", "WAV (*.wav)": ".wav"}
 SPEEDS = {"50%": 0.5, "75%": 0.75, "100%": 1.0, "125%": 1.25, "150%": 1.5}
 
 
@@ -124,17 +128,16 @@ class MainWindow(QMainWindow):
         self.stop_action = QAction("■ Parar", self)
         self.stop_action.triggered.connect(self.stop_playback)
         bar.addAction(self.stop_action)
-        self.instrument_box = QComboBox()
-        self.instrument_box.addItems(list(INSTRUMENTS))
-        self.instrument_box.setToolTip("Instrumento usado para tocar todas as partes")
-        self.instrument_box.currentTextChanged.connect(self._invalidate_audio)
-        bar.addWidget(self.instrument_box)
         self.speed_box = QComboBox()
         self.speed_box.addItems(list(SPEEDS))
         self.speed_box.setCurrentText("100%")
         self.speed_box.setToolTip("Velocidade em relação ao andamento escrito")
-        self.speed_box.currentTextChanged.connect(self._invalidate_audio)
+        self.speed_box.currentTextChanged.connect(self._on_sound_settings_changed)
         bar.addWidget(self.speed_box)
+        self.export_action = QAction("Salvar som...", self)
+        self.export_action.setToolTip("Salva o que está sendo tocado em MP3, MIDI ou WAV (com as regulagens das vozes)")
+        self.export_action.triggered.connect(self.export_sound)
+        bar.addAction(self.export_action)
 
     def _build_body(self) -> None:
         self.original_view = PageView()
@@ -154,9 +157,12 @@ class MainWindow(QMainWindow):
             QShortcut(QKeySequence(key), self.recognized_view, slot)
 
         side = QSplitter(Qt.Vertical)
+        self.mix_panel = MixPanel()
+        self.mix_panel.changed.connect(self._on_sound_settings_changed)
+        side.addWidget(self._titled("Vozes", self.mix_panel))
         side.addWidget(self._titled("Correção", self.note_panel))
         side.addWidget(self._titled("Resumo", self.summary))
-        side.setSizes([380, 520])
+        side.setSizes([220, 340, 340])
         side.setMinimumWidth(300)
 
         splitter = QSplitter(Qt.Horizontal)
@@ -268,12 +274,14 @@ class MainWindow(QMainWindow):
             pixmaps.append(pixmap)
         self.recognized_view.set_pages(pixmaps, keep_view=keep_view)
         self.summary.setHtml(summary_html(result.summary))
+        self.mix_panel.set_parts([part.name for part in result.summary.parts])
 
     def _update_actions(self) -> None:
         ready = self.result is not None
         self.save_action.setEnabled(ready)
         self.play_action.setEnabled(ready)
         self.stop_action.setEnabled(ready)
+        self.export_action.setEnabled(ready)
         self.rename_action.setEnabled(ready and self.editor is not None)
         self.undo_action.setEnabled(self.editor is not None and self.editor.can_undo())
         self.redo_action.setEnabled(self.editor is not None and self.editor.can_redo())
@@ -411,21 +419,71 @@ class MainWindow(QMainWindow):
             self.play_action.setText("⏸ Pausar")
             return
         try:
-            if not self.player.loaded:
-                self.status_label.setText("Preparando o som...")
-                QApplication.processEvents()
-                self.timeline = build_timeline(self.result.musicxml, SPEEDS[self.speed_box.currentText()])
-                self.player.load(self.timeline, self.instrument_box.currentText())
             start = 0.0
-            if self.selected is not None and self.timeline is not None:
-                start = self.timeline.start_of(self.selected) or 0.0
-            self.player.play(start)
+            if self.selected is not None:
+                start = self._current_timeline().start_of(self.selected) or 0.0
+            self._play_from(start)
         except (PlaybackError, OSError, ValueError) as exc:
             traceback.print_exc()
             self._show_error(f"Não foi possível tocar:\n{exc}")
             return
         self.play_action.setText("⏸ Pausar")
         self.status_label.setText("Tocando... (Espaço pausa)")
+
+    def _current_timeline(self) -> Timeline:
+        if self.timeline is None:
+            self.timeline = build_timeline(self.result.musicxml, SPEEDS[self.speed_box.currentText()])
+        return self.timeline
+
+    def _play_from(self, start: float) -> None:
+        if not self.player.loaded:
+            self.status_label.setText("Preparando o som...")
+            QApplication.processEvents()
+            self.player.load(self._current_timeline(), self.mix_panel.mix())
+        self.player.play(start)
+        self.status_label.setText("Tocando... (Espaço pausa)")
+
+    def _on_sound_settings_changed(self, *_args) -> None:
+        """Vozes ou velocidade mudaram: refaz o som e, se estava tocando, continua do mesmo ponto."""
+        if self.result is None:
+            return
+        playing, paused = self.player.is_playing(), self.player.is_paused()
+        position = self.player.current_time()
+        old_duration = self.timeline.duration if self.timeline else 0.0
+        self.player.unload()
+        self.timeline = None
+        if not (playing or paused):
+            return
+        try:
+            timeline = self._current_timeline()
+            if old_duration:  # mudou a velocidade: mesmo ponto da música
+                position *= timeline.duration / old_duration
+            self._play_from(position)
+            if paused:
+                self.player.pause()
+        except (PlaybackError, OSError, ValueError) as exc:
+            self._on_play_finished()
+            self._show_error(f"Não foi possível tocar:\n{exc}")
+
+    def export_sound(self) -> None:
+        if self.result is None or self.source is None:
+            return
+        suggestion = str(self.source.with_suffix(".mp3"))
+        path, chosen = QFileDialog.getSaveFileName(self, "Salvar som", suggestion, EXPORT_FILTER)
+        if not path:
+            return
+        target = Path(path)
+        if target.suffix.lower() not in EXPORT_FORMATS:  # sem extensão: usa a do filtro escolhido
+            target = target.with_suffix(EXPORT_SUFFIX_BY_FILTER.get(chosen, ".mp3"))
+        try:
+            self.status_label.setText("Salvando o som...")
+            QApplication.processEvents()
+            export.save(target, self._current_timeline(), self.mix_panel.mix())
+        except Exception as exc:
+            traceback.print_exc()
+            self._show_error(f"Não foi possível salvar o som:\n{exc}")
+            return
+        self.status_label.setText(f"Som salvo em {target}")
 
     def stop_playback(self) -> None:
         self.player.stop()
@@ -434,7 +492,8 @@ class MainWindow(QMainWindow):
     def _on_play_position(self, seconds: float) -> None:
         if self.timeline is None:
             return
-        ids = self.timeline.active(seconds)
+        parts = self.mix_panel.enabled_parts()
+        ids = self.timeline.active(seconds, parts)
         if ids == self._playing_ids:
             return
         self._playing_ids = ids

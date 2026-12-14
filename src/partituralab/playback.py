@@ -34,6 +34,8 @@ class Sound:
     end: float
     midi: int
     part: int  # índice da parte (0 = primeira)
+    start_q: float = 0.0  # o mesmo em semínimas, com ritornelos desdobrados (para MIDI)
+    end_q: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -52,10 +54,14 @@ class Timeline:
     marks: list[Mark] = field(default_factory=list)  # em ordem de início
     duration: float = 0.0
     part_names: list[str] = field(default_factory=list)
+    tempos: list[tuple[float, float]] = field(default_factory=list)  # (semínima, bpm já com a velocidade)
 
-    def active(self, seconds: float) -> list[str]:
-        """Ids das notas soando no instante ``seconds``."""
-        return [m.note_id for m in self.marks if m.start <= seconds < m.end]
+    def active(self, seconds: float, parts: set[int] | None = None) -> list[str]:
+        """Ids das notas soando no instante ``seconds`` (só das ``parts``, se dadas)."""
+        return [
+            m.note_id for m in self.marks
+            if m.start <= seconds < m.end and (parts is None or m.part in parts)
+        ]
 
     def start_of(self, note_id: str) -> float | None:
         """Primeiro instante em que a nota soa (para tocar a partir dela)."""
@@ -107,8 +113,12 @@ def build_timeline(musicxml: str | Path, speed: float = 1.0) -> Timeline:
     )
     clock = _Clock(tempos, speed)
 
-    timeline = Timeline(duration=clock.seconds(total), part_names=names)
-    sounds: list[list] = []  # [início, fim, midi, parte]; o fim cresce com as ligaduras
+    timeline = Timeline(
+        duration=clock.seconds(total),
+        part_names=names,
+        tempos=[(q, bpm * speed) for q, bpm in zip(clock.quarters, clock.bpms)],
+    )
+    sounds: list[list] = []  # [início, fim, midi, parte, início_q, fim_q]; o fim cresce com as ligaduras
     for part_index, part in enumerate(parts):
         open_ties: dict[int, list] = {}  # midi -> som ligado em curso
         for k, index in enumerate(order):
@@ -123,9 +133,9 @@ def build_timeline(musicxml: str | Path, speed: float = 1.0) -> Timeline:
                     timeline.marks.append(Mark(begin, end, note.note_id, part_index))
                 held = open_ties.get(note.midi) if note.tie_stop else None
                 if held is not None and abs(held[1] - begin) < 1e-6:
-                    held[1] = end
+                    held[1], held[5] = end, begin_q + note.duration
                 else:
-                    held = [begin, end, note.midi, part_index]
+                    held = [begin, end, note.midi, part_index, begin_q, begin_q + note.duration]
                     sounds.append(held)
                 if note.tie_start:
                     open_ties[note.midi] = held

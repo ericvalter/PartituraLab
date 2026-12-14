@@ -7,7 +7,8 @@ import pytest
 from partituralab.cli import main as cli
 from partituralab.editing import ensure_note_ids
 from partituralab.playback import DEFAULT_BPM, build_timeline
-from partituralab.synth import INSTRUMENTS, render
+from partituralab.export import save
+from partituralab.synth import INSTRUMENTS, VoiceMix, render
 
 HINO = Path(__file__).parent / "dados" / "bem-junto-a-cristo.gabarito.musicxml"
 
@@ -117,3 +118,46 @@ def test_cli_gera_wav(tmp_path):
     assert cli(["tocar", str(HINO), "-o", str(destino), "--instrumento", "Órgão"]) == 0
     with wave.open(str(destino)) as f:
         assert f.getnframes() / f.getframerate() == pytest.approx(build_timeline(HINO).duration, abs=0.5)
+
+
+def test_voz_desligada_nao_soa_e_destaque_abaixa_as_outras(tmp_path):
+    timeline = build_timeline(HINO)
+    so_baixo = {0: VoiceMix(enabled=False), 1: VoiceMix(enabled=False), 2: VoiceMix(enabled=False)}
+    audio = render(timeline, so_baixo, rate=8000)
+    spectrum = np.abs(np.fft.rfft(audio[:8000]))  # 1º segundo: acorde inicial
+    assert np.argmax(spectrum) < 200  # só o baixo (Ré♭2..) soa; o Fá4 do soprano (349 Hz) não
+    assert spectrum[349] < spectrum.max() * 0.05
+
+    assert timeline.active(0.1, parts={3}) == [m.note_id for m in timeline.marks if m.part == 3 and m.start == 0]
+
+
+def test_salva_midi_com_trilhas_programas_e_andamento(tmp_path):
+    from music21 import converter, tempo
+
+    timeline = build_timeline(HINO)
+    mix = {0: VoiceMix("Flauta"), 1: VoiceMix(enabled=False), 2: VoiceMix("Órgão", 0.2), 3: VoiceMix("Órgão", 0.2)}
+    destino = save(tmp_path / "hino.mid", timeline, mix)
+    score = converter.parse(destino)
+    assert len(score.parts) == 3  # o contralto desligado fica de fora
+    assert sum(len(p.recurse().notes) for p in score.parts) == sum(1 for s in timeline.sounds if s.part != 1)
+    assert score.recurse().getElementsByClass(tempo.MetronomeMark).first().number == 92
+    data = destino.read_bytes()
+    assert bytes([0xC0, 73]) in data and bytes([0xC1, 19]) in data  # Flauta no canal 1, Órgão no 2
+    assert b"Soprano" in data and b"Contralto" not in data
+    assert score.highestTime == 80  # 20 compassos de 4/4
+
+
+def test_salva_mp3_e_recusa_extensao_desconhecida(tmp_path):
+    pytest.importorskip("lameenc")
+    timeline = build_timeline(HINO)
+    destino = save(tmp_path / "hino.mp3", timeline, "Piano", rate=22050)
+    assert destino.read_bytes()[0] == 0xFF  # quadro MP3 (sem etiqueta ID3)
+    assert destino.stat().st_size > 100_000
+    with pytest.raises(ValueError, match="Formato"):
+        save(tmp_path / "hino.ogg", timeline, "Piano")
+
+
+def test_cli_destaca_e_salva_midi(tmp_path):
+    destino = tmp_path / "baixo.mid"
+    assert cli(["tocar", str(HINO), "-o", str(destino), "--vozes", "1,4", "--destacar", "4"]) == 0
+    assert destino.read_bytes()[:4] == b"MThd"
