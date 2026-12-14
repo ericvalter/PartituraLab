@@ -11,6 +11,21 @@ motores de reconhecimento.
 
 ## Instalação (Windows)
 
+### Instalador (para quem só quer usar)
+
+Baixe `PartituraLab-<versão>-setup.exe` na página
+[Releases](https://github.com/ericvalter/PartituraLab/releases) e execute.
+Não precisa de Python nem de internet: o motor de leitura (homr) e os modelos
+já vêm dentro. Instala no usuário atual, sem pedir administrador, e cria o
+atalho no menu Iniciar.
+
+O instalador é montado pelo GitHub Actions (workflow `instalador`, numa
+máquina Windows): roda sozinho ao criar uma tag `v*` (ex.: `v0.1.0`) e publica
+na Release; pela aba Actions também dá para rodar à mão e baixar o Setup.exe
+em "Artifacts". Detalhes em `installer/`.
+
+### A partir do código (para desenvolver)
+
 Requer Python 3.11 ou mais novo.
 
 ```powershell
