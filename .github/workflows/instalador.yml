@@ -37,7 +37,7 @@ jobs:
         shell: pwsh
         run: |
           python tools/gerar_partituras_teste.py amostras/geradas
-          $exe = "dist\PartituraLab\partituralab.exe"
+          $exe = "dist\PartituraLab\partituralab-cli.exe"
           & $exe reconhecer amostras\geradas\01_melodia_simples.png --motor homr -o teste
           if ($LASTEXITCODE -ne 0) { throw "reconhecer falhou" }
           $xml = Get-ChildItem teste -Recurse -Filter *.musicxml | Select-Object -First 1

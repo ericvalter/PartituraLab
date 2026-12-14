@@ -1,7 +1,8 @@
 # Empacotamento do PartituraLab para Windows (PyInstaller, modo pasta).
 # Gera dist/PartituraLab/ com três executáveis que dividem as mesmas bibliotecas:
 #   PartituraLab.exe        o app (janela, sem console)
-#   partituralab.exe        a linha de comando
+#   partituralab-cli.exe    a linha de comando (não pode ser "partituralab.exe": o Windows
+#                           não distingue maiúsculas e ele sobrescreveria o PartituraLab.exe)
 #   partituralab-homr.exe   o motor de OMR, chamado pelo app
 # Os modelos do homr e do RapidOCR precisam estar baixados antes (`homr --init`):
 # eles ficam dentro dos pacotes e entram aqui como dados.
@@ -52,7 +53,7 @@ def exe(a, name, console):
 
 
 app_exe = exe(app_a, "PartituraLab", console=False)
-cli_exe = exe(cli_a, "partituralab", console=True)
+cli_exe = exe(cli_a, "partituralab-cli", console=True)
 homr_exe = exe(homr_a, "partituralab-homr", console=True)
 
 coll = COLLECT(

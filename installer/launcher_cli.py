@@ -1,4 +1,4 @@
-"""Ponto de entrada do partituralab.exe (linha de comando) no pacote do PyInstaller."""
+"""Ponto de entrada do partituralab-cli.exe (linha de comando) no pacote do PyInstaller."""
 
 from partituralab.cli import main
 
