@@ -43,11 +43,13 @@ jobs:
           $xml = Get-ChildItem teste -Recurse -Filter *.musicxml | Select-Object -First 1
           & $exe tocar $xml.FullName -o teste\toque.mp3
           if ($LASTEXITCODE -ne 0) { throw "tocar falhou" }
-          # O app (janela) precisa abrir e continuar aberto.
-          $env:QT_QPA_PLATFORM = "offscreen"
+          # O app (janela) precisa abrir e continuar aberto. Sem console, ele escreve em app.log.
           $app = Start-Process dist\PartituraLab\PartituraLab.exe -PassThru
           Start-Sleep -Seconds 20
-          if ($app.HasExited) { throw "o app fechou sozinho (código $($app.ExitCode))" }
+          if ($app.HasExited) {
+            Get-Content "$env:LOCALAPPDATA\PartituraLab\app.log" -ErrorAction SilentlyContinue
+            throw "o app fechou sozinho (código $($app.ExitCode))"
+          }
           Stop-Process -Id $app.Id
       - name: Montar o instalador (Inno Setup)
         shell: pwsh
