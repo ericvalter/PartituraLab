@@ -11,6 +11,7 @@ PDF/imagem -> ingest.py -> omr/<motor>_engine.py -> MusicXML
            -> pipeline.postprocess (separa vozes, nomes, andamento)
            -> analysis.py (music21) -> model.ScoreSummary (JSON)
            -> app/ (PySide6) mostra original x leitura x resumo
+           -> editing.ScoreEditor (correção manual: clica na nota, corrige, desfaz)
 ```
 
 - `src/partituralab/ingest.py`: PDF -> PNG 300 dpi; imagens -> PNG cinza.
@@ -21,8 +22,14 @@ PDF/imagem -> ingest.py -> omr/<motor>_engine.py -> MusicXML
 - `src/partituralab/text_reading.py`: OCR (RapidOCR, já vem com o homr) para ler o andamento (♩=92).
 - `src/partituralab/compare.py`: fidelidade contra gabarito (por pauta).
 - `src/partituralab/pipeline.py`: fluxo completo, com callback de progresso.
-- `src/partituralab/render.py`: MusicXML -> PNGs (Verovio + resvg); nomes de tonalidades em pt.
-- `src/partituralab/app/`: `main_window.py` (janela), `worker.py` (QThread), `page_view.py` (zoom/rolagem).
+- `src/partituralab/editing.py`: correção manual direto no XML (ElementTree, sem passar pelo music21):
+  altura/acidente, figura, virar pausa, apagar, inserir, renomear partes, desfazer/refazer. Cada `<note>`
+  tem `id` (`n1`...), gravado por `ensure_note_ids` no pipeline; ajusta o `<backup>` seguinte para as
+  outras vozes não andarem e refaz os acidentes escritos do compasso editado.
+- `src/partituralab/render.py`: MusicXML -> PNGs (Verovio + resvg); `render_layout` também devolve a
+  posição de cada nota (o Verovio mantém o `id` do MusicXML no SVG); nomes de tonalidades em pt.
+- `src/partituralab/app/`: `main_window.py` (janela), `worker.py` (QThread), `page_view.py` (zoom/rolagem/clique),
+  `note_editor.py` (painel "Correção").
 - `tests/dados/`: 1ª amostra real (hino 392): saída do homr + gabarito SATB transcrito à mão (imagem não versionada).
 - `tools/`: gerador de partituras de teste com gabarito e comparador de motores.
 
@@ -44,6 +51,10 @@ Testes do app rodam sem tela com `QT_QPA_PLATFORM=offscreen` (já definido em `t
 - MusicXML é o formato canônico; o resumo JSON é derivado.
 - Motores ficam atrás de `OmrEngine`; o resto do código só vê MusicXML.
 - Só dependências com wheel pronto para Windows (ex.: resvg-py em vez de cairosvg).
+- Verovio guarda as fontes por thread: sempre criar o toolkit com `render.new_toolkit()` (aponta a pasta
+  de fontes). Era a causa dos erros "O Verovio não conseguiu desenhar" no app (desenho na thread da janela).
+- Correção no app é transação: se resumo ou desenho falharem, a edição é desfeita sozinha (`ScoreEditor.rollback`).
+- Clique na nota: posições tiradas do SVG do Verovio sobre o PNG, sem QWebEngine (evita ~200 MB no app).
 - oemer descartado (quebra com libs atuais, ~4 min/página). Audiveris: só testável no Windows.
 
 ## Limitações conhecidas

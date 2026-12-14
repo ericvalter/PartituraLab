@@ -69,13 +69,147 @@ def test_dialogo_de_nomes_devolve_os_campos(monkeypatch):
     assert main_window.ask_part_names(None, ["Voz 1"]) is None
 
 
-def test_desenha_em_outra_thread_depois_de_importar_em_uma(exemplos):
-    """O app importa o Verovio na thread do reconhecimento e desenha na da janela."""
+def test_clique_na_nota_corrige_e_desfaz(tmp_path):
+    """Fluxo do app: clicar no Si do c. 18 (baixo), corrigir para Si𝄫, desfazer."""
+    from pathlib import Path
+
+    from PySide6.QtWidgets import QApplication
+
+    from partituralab.analysis import load_score
+    from partituralab.app import main_window
+    from partituralab.editing import ensure_note_ids
+    from partituralab.pipeline import Recognition, postprocess
+    from partituralab.render import render_layout
+
+    app = QApplication.instance() or QApplication([])
+    score, _ = postprocess(load_score(Path(__file__).parent / "dados" / "bem-junto-a-cristo.homr.musicxml"))
+    xml = tmp_path / "hino.musicxml"
+    score.write("musicxml", fp=str(xml))
+    ensure_note_ids(xml)
+    resumo = tmp_path / "hino.resumo.json"
+    rec = Recognition(xml, resumo, summarize_file(xml))
+    window = main_window.MainWindow()
+    pages = render_layout(xml)
+    window._on_finished(rec, pages)
+
+    editor = window.editor
+    alvo = [i for i in editor.note_ids() if editor.info(i).part_name == "Baixo" and editor.info(i).measure == "18"][2]
+    page = next(n for n, p in enumerate(pages) if alvo in p.notes)
+    x, y = pages[page].notes[alvo]
+    window._on_score_clicked(page, x + 10, y - 8)  # clique perto da cabeça da nota
+    assert window.selected == alvo
+    assert "Si2" in window.note_panel.title.text()
+
+    window.note_panel.alter.setCurrentIndex(0)  # dobrado bemol
+    window.note_panel.apply_button.click()
+    assert "Si𝄫2" in window.note_panel.title.text()
+    assert "B--2" in resumo.read_text(encoding="utf-8")
+    assert window.undo_action.isEnabled()
+
+    window.undo_action.trigger()
+    assert "Si2" in window.note_panel.title.text()
+    window._select_neighbor(1)
+    assert window.selected != alvo
+    window.close()
+    app.processEvents()
+
+
+def test_desenha_em_outra_thread(exemplos):
+    """O app desenha na thread de reconhecimento e depois na da janela.
+
+    O Verovio carrega as fontes por thread; sem ``setResourcePath`` explícito
+    o desenho falhava na thread que não importou o módulo.
+    """
     import threading
 
-    results = []
-    worker = threading.Thread(target=lambda: results.append(len(render_pages(exemplos["01_melodia_simples"], 600))))
-    worker.start()
-    worker.join()
-    assert results == [1]
-    assert len(render_pages(exemplos["01_melodia_simples"], width=600)) == 1
+    resultados = []
+    thread = threading.Thread(target=lambda: resultados.append(len(render_pages(exemplos["04_trio"], width=400))))
+    thread.start()
+    thread.join()
+    assert resultados == [1]
+    assert len(render_pages(exemplos["04_trio"], width=400)) == 1
+
+
+def test_correcao_que_nao_desenha_e_desfeita_sozinha(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from partituralab.app import main_window
+    from partituralab.pipeline import Recognition
+    from partituralab.render import render_layout
+
+    app = QApplication.instance() or QApplication([])
+    xml = tmp_path / "duas.musicxml"
+    xml.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list>'
+        '<score-part id="P1"><part-name>Flauta</part-name></score-part></part-list><part id="P1">'
+        '<measure number="1"><attributes><divisions>1</divisions><time><beats>1</beats>'
+        "<beat-type>4</beat-type></time></attributes><note><pitch><step>C</step><octave>5</octave>"
+        "</pitch><duration>1</duration><type>quarter</type></note></measure></part></score-partwise>",
+        encoding="utf-8",
+    )
+    window = main_window.MainWindow()
+    window._on_finished(Recognition(xml, tmp_path / "r.json", summarize_file(xml)), [])
+    window._on_finished(Recognition(xml, tmp_path / "r.json", summarize_file(xml)), render_layout(xml))
+    window._select(window.editor.note_ids()[0])
+    antes = xml.read_bytes()
+
+    erros = []
+    monkeypatch.setattr(window, "_show_error", erros.append)
+    monkeypatch.setattr(main_window, "render_layout", lambda _xml: (_ for _ in ()).throw(ValueError("falhou")))
+    window._apply_change(("D", 0, 5), None)
+
+    assert xml.read_bytes() == antes
+    assert "desfeita" in erros[0]
+    assert not window.editor.can_redo()
+    assert "Dó5" in window.note_panel.title.text()
+    window.close()
+    app.processEvents()
+
+
+def test_fluxo_real_do_app_reconhece_em_thread_e_corrige_na_janela(tmp_path, monkeypatch):
+    """Como no PC: o worker (QThread) lê e desenha; depois a janela aplica uma correção."""
+    import shutil
+    from pathlib import Path
+
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtWidgets import QApplication
+
+    from partituralab.analysis import load_score
+    from partituralab.app import main_window, worker
+    from partituralab.editing import ensure_note_ids
+    from partituralab.pipeline import Recognition, postprocess
+
+    app = QApplication.instance() or QApplication([])
+    score, _ = postprocess(load_score(Path(__file__).parent / "dados" / "bem-junto-a-cristo.homr.musicxml"))
+    pronto = tmp_path / "pronto.musicxml"
+    score.write("musicxml", fp=str(pronto))
+
+    def recognize(source, outdir, engine, progress=None):
+        outdir.mkdir(parents=True, exist_ok=True)
+        xml = outdir / "hino.homr.musicxml"
+        shutil.copy(pronto, xml)
+        ensure_note_ids(xml)
+        return Recognition(xml, outdir / "hino.resumo.json", summarize_file(xml))
+
+    monkeypatch.setattr(worker, "recognize", recognize)
+    window = main_window.MainWindow()
+    erros = []
+    monkeypatch.setattr(window, "_show_error", erros.append)
+    png = tmp_path / "pagina.png"
+    png.write_bytes(render_pages(pronto, width=400)[0])
+
+    loop = QEventLoop()
+    window.open_file(png)
+    window._worker.finished.connect(lambda *_: QTimer.singleShot(0, loop.quit))
+    window._worker.failed.connect(lambda *_: QTimer.singleShot(0, loop.quit))
+    QTimer.singleShot(60000, loop.quit)
+    loop.exec()
+
+    assert window.editor is not None and window.layout_pages, erros
+    nota = window.editor.note_ids()[0]
+    window._select(nota)
+    window._apply_change(("C", 1, 5), None)
+    assert erros == []
+    assert window.editor.info(nota).alter == 1
+    window.close()
+    app.processEvents()

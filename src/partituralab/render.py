@@ -5,9 +5,27 @@ Usado pelo app para mostrar a partitura reconhecida ao lado da original.
 
 from __future__ import annotations
 
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_WIDTH = 2000  # largura em pixels de cada página renderizada
+
+
+@dataclass
+class RenderedPage:
+    """Uma página desenhada e onde ficou cada nota/pausa (id -> centro em pixels)."""
+
+    png: bytes
+    width: int
+    height: int
+    notes: dict[str, tuple[float, float]] = field(default_factory=dict)
+
+
+def render_pages(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[bytes]:
+    """Devolve uma imagem PNG (bytes) por página da partitura."""
+    return [page.png for page in render_layout(musicxml, width)]
 
 
 def new_toolkit():
@@ -15,9 +33,9 @@ def new_toolkit():
 
     O Verovio guarda as fontes (Bravura etc.) por thread e só as carrega
     sozinho na thread que importou o módulo. O app importa na thread de
-    reconhecimento e depois desenha na thread da janela (ex.: ao renomear as
-    vozes); sem apontar as fontes de novo, o ``loadData`` falha ("font
-    resources are not available"). Por isso indicamos a pasta explicitamente.
+    reconhecimento e depois desenha as correções na thread da janela; sem
+    apontar as fontes de novo, o ``loadData`` falha ("font resources are not
+    available"). Por isso sempre indicamos a pasta de recursos explicitamente.
     """
     import verovio
 
@@ -28,8 +46,8 @@ def new_toolkit():
     return tk
 
 
-def render_pages(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[bytes]:
-    """Devolve uma imagem PNG (bytes) por página da partitura."""
+def render_layout(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[RenderedPage]:
+    """Desenha as páginas e guarda a posição de cada ``<note id=...>`` do MusicXML."""
     import resvg_py
 
     tk = new_toolkit()
@@ -53,10 +71,56 @@ def render_pages(musicxml: str | Path, width: int = DEFAULT_WIDTH) -> list[bytes
         log = (tk.getLog() or "").strip()
         detail = f" ({log[-300:]})" if log else ""
         raise ValueError(f"O Verovio não conseguiu desenhar {Path(musicxml).name}{detail}")
-    return [
-        bytes(resvg_py.svg_to_bytes(svg_string=tk.renderToSVG(page), width=width, background="white"))
-        for page in range(1, tk.getPageCount() + 1)
-    ]
+    pages = []
+    for number in range(1, tk.getPageCount() + 1):
+        svg = tk.renderToSVG(number)
+        png = bytes(resvg_py.svg_to_bytes(svg_string=svg, width=width, background="white"))
+        positions, height = note_positions(svg, width)
+        pages.append(RenderedPage(png, width, height, positions))
+    return pages
+
+
+_SVG = "{http://www.w3.org/2000/svg}"
+_XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
+_TRANSLATE = re.compile(r"translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*\)")
+#: Meia largura aproximada de uma cabeça de nota, em unidades do Verovio.
+_NOTEHEAD_HALF_WIDTH = 120
+
+
+def note_positions(svg: str, width: int) -> tuple[dict[str, tuple[float, float]], int]:
+    """Centro de cada nota/pausa no PNG de largura ``width``, e a altura do PNG.
+
+    O Verovio desenha cada nota como ``<g id=... class="note">`` com a cabeça
+    num ``<use transform="translate(x, y)">`` dentro de um ``<svg viewBox>``
+    interno com margem ``translate`` na ``page-margin``.
+    """
+    root = ET.fromstring(svg)
+    inner = root.find(f"{_SVG}svg")
+    outer_w = float(root.get("width", "0").removesuffix("px"))
+    outer_h = float(root.get("height", "0").removesuffix("px"))
+    if inner is None or not outer_w:
+        return {}, 0
+    box = [float(v) for v in inner.get("viewBox", "").split()]
+    scale = width / box[2]
+    margin_x = margin_y = 0.0
+    margin = inner.find(f".//{_SVG}g[@class='page-margin']")
+    if margin is not None and (found := _TRANSLATE.search(margin.get("transform", ""))):
+        margin_x, margin_y = float(found.group(1)), float(found.group(2))
+
+    positions = {}
+    for group in root.iter(f"{_SVG}g"):
+        if group.get("class") not in ("note", "rest") or not group.get("id"):
+            continue
+        for use in group.iter(f"{_SVG}use"):
+            found = _TRANSLATE.search(use.get("transform", ""))
+            if found and use.get(_XLINK_HREF):
+                x = float(found.group(1)) + margin_x + _NOTEHEAD_HALF_WIDTH
+                y = float(found.group(2)) + margin_y
+                if group.get("class") == "rest":
+                    y -= _NOTEHEAD_HALF_WIDTH  # o símbolo da pausa sobe a partir da base
+                positions[group.get("id")] = (x * scale, y * scale)
+                break
+    return positions, round(width * outer_h / outer_w)
 
 
 MAJOR_KEYS = {

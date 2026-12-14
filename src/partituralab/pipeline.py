@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import html
-import re
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from music21 import stream, tempo
 
+from .editing import ScoreEditor, ensure_note_ids
 from .analysis import load_score, merge_pages, summarize
 from .ingest import load_pages
 from .model import ScoreSummary
@@ -60,6 +58,7 @@ def recognize(
     score, warnings = postprocess(score, pages[0] if pages else None, report)
     musicxml = outdir / f"{source.stem}.{engine_name}.musicxml"
     score.write("musicxml", fp=str(musicxml))
+    ensure_note_ids(musicxml)  # o app usa os ids para saber em que nota o usuário clicou
 
     summary = summarize(score)
     summary.warnings = warnings
@@ -99,24 +98,7 @@ def postprocess(
 
 
 def rename_parts(recognition: Recognition, names: list[str]) -> Recognition:
-    """Troca os nomes das partes no MusicXML e refaz o resumo (nomes vazios ficam como estão).
-
-    Edita só os ``<part-name>`` do texto, sem reabrir e regravar com o music21,
-    para o arquivo continuar idêntico ao que já foi desenhado com sucesso.
-    """
-    text = recognition.musicxml.read_text(encoding="utf-8-sig")
-    names_iter = iter(names)
-
-    def replace(match: re.Match) -> str:
-        name = next(names_iter, "").strip()
-        return f"{match.group(1)}{html.escape(name, quote=False)}{match.group(3)}" if name else match.group(0)
-
-    text = _PART_NAME.sub(replace, text)
-    recognition.musicxml.write_text(text, encoding="utf-8")
-    summary = summarize(load_score(recognition.musicxml))
-    summary.warnings = recognition.summary.warnings
-    summary.save_json(recognition.summary_json)
-    return Recognition(recognition.musicxml, recognition.summary_json, summary)
-
-
-_PART_NAME = re.compile(r"(<part-name[^>]*>)(.*?)(</part-name>)", re.S)
+    """Troca os nomes das partes no MusicXML e refaz o resumo (nomes vazios ficam como estão)."""
+    editor = ScoreEditor(recognition.musicxml, recognition.summary_json, recognition.summary.warnings)
+    editor.rename_parts(names)
+    return Recognition(recognition.musicxml, recognition.summary_json, editor.summary())
