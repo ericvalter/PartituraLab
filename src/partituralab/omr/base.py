@@ -4,8 +4,14 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from abc import ABC, abstractmethod
+from collections import deque
+from collections.abc import Callable
 from pathlib import Path
+
+#: Recebe a fração já feita (0 a 1) de uma chamada a ``OmrEngine.recognize``.
+FractionCallback = Callable[[float], None]
 
 
 class OmrError(RuntimeError):
@@ -38,8 +44,17 @@ class OmrEngine(ABC):
     def available(self) -> bool:
         return self.executable() is not None
 
-    def recognize(self, source: Path, workdir: Path, timeout: int = 1800) -> Path:
-        """Reconhece ``source`` e devolve o caminho do MusicXML gerado."""
+    def recognize(
+        self,
+        source: Path,
+        workdir: Path,
+        timeout: int = 1800,
+        progress: FractionCallback | None = None,
+    ) -> Path:
+        """Reconhece ``source`` e devolve o caminho do MusicXML gerado.
+
+        ``progress`` recebe a fração já feita (0 a 1), se o motor souber estimá-la.
+        """
         exe = self.executable()
         if exe is None:
             raise OmrError(
@@ -47,19 +62,58 @@ class OmrEngine(ABC):
             )
         workdir = Path(workdir).resolve()
         workdir.mkdir(parents=True, exist_ok=True)
-        return self._run(exe, Path(source).resolve(), workdir, timeout)
+        report = progress or (lambda _fraction: None)
+        return self._run(exe, Path(source).resolve(), workdir, timeout, report)
 
     @abstractmethod
-    def _run(self, exe: str, source: Path, workdir: Path, timeout: int) -> Path: ...
+    def _run(
+        self, exe: str, source: Path, workdir: Path, timeout: int, progress: FractionCallback
+    ) -> Path: ...
 
     @staticmethod
-    def _call(args: list[str], timeout: int, cwd: Path | None = None) -> None:
-        result = subprocess.run(
-            args, cwd=cwd, capture_output=True, text=True, timeout=timeout, errors="replace"
-        )
-        if result.returncode != 0:
-            tail = (result.stderr or result.stdout).strip().splitlines()[-5:]
-            raise OmrError(f"{Path(args[0]).name} falhou (código {result.returncode}): " + " | ".join(tail))
+    def _call(
+        args: list[str],
+        timeout: int,
+        cwd: Path | None = None,
+        on_line: Callable[[str], None] | None = None,
+    ) -> None:
+        """Roda o motor; cada linha que ele escreve vai para ``on_line`` assim que sai."""
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+        tail: deque[str] = deque(maxlen=5)
+        with subprocess.Popen(
+            args,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,  # um só cano: dois poderiam travar se um enchesse
+            stdin=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        ) as process:
+            expired = threading.Event()
+
+            def kill() -> None:
+                expired.set()
+                process.kill()
+
+            timer = threading.Timer(timeout, kill)
+            timer.start()
+            try:
+                for line in process.stdout:
+                    line = line.rstrip()
+                    if line:
+                        tail.append(line)
+                    if on_line is not None:
+                        on_line(line)
+                code = process.wait()
+            finally:
+                timer.cancel()
+        name = Path(args[0]).name
+        if expired.is_set():
+            raise OmrError(f"{name} passou do tempo limite ({timeout} s).")
+        if code != 0:
+            raise OmrError(f"{name} falhou (código {code}): " + " | ".join(tail))
 
     @staticmethod
     def _find_output(workdir: Path, stem: str) -> Path:

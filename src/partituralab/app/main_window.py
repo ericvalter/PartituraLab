@@ -135,7 +135,9 @@ class MainWindow(QMainWindow):
 
         self.status_label = QLabel()
         self.progress = QProgressBar()
-        self.progress.setRange(0, 0)  # indeterminado
+        self.progress.setRange(0, 100)
+        self.progress.setFormat("%p%")
+        self.progress.setTextVisible(True)
         self.progress.setMaximumWidth(220)
         self.statusBar().addWidget(self.status_label, 1)
         self.statusBar().addPermanentWidget(self.progress)
@@ -186,6 +188,7 @@ class MainWindow(QMainWindow):
         self._start_recognition(path)
 
     def _start_recognition(self, path: Path) -> None:
+        self.progress.setValue(0)
         self._set_busy("Iniciando reconhecimento...")
         outdir = self._workdir / "resultado" / path.stem
         self._thread = QThread(self)
@@ -193,6 +196,7 @@ class MainWindow(QMainWindow):
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
         self._worker.progress.connect(self._set_busy)
+        self._worker.percent.connect(self.progress.setValue)
         self._worker.finished.connect(self._on_finished)
         self._worker.failed.connect(self._on_failed)
         self._worker.finished.connect(self._thread.quit)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .base import OmrEngine
+from .base import FractionCallback, OmrEngine
 
 
 class OemerEngine(OmrEngine):
@@ -17,6 +17,6 @@ class OemerEngine(OmrEngine):
     env_var = "PARTITURALAB_OEMER"
     default_commands = ("oemer",)
 
-    def _run(self, exe: str, source: Path, workdir: Path, timeout: int) -> Path:
+    def _run(self, exe: str, source: Path, workdir: Path, timeout: int, progress: FractionCallback) -> Path:
         self._call([exe, "-o", str(workdir), str(source)], timeout)
         return self._find_output(workdir, source.stem)

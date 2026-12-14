@@ -21,7 +21,9 @@ PDF/imagem -> ingest.py -> omr/<motor>_engine.py -> MusicXML
 - `src/partituralab/voices.py`: coral em 2 pautas (acordes de 2 notas) -> 4 partes Soprano/Contralto/Tenor/Baixo; o usuário renomeia no app ("Nomear vozes", `pipeline.rename_parts`).
 - `src/partituralab/text_reading.py`: OCR (RapidOCR, já vem com o homr) para ler o andamento (♩=92).
 - `src/partituralab/compare.py`: fidelidade contra gabarito (por pauta).
-- `src/partituralab/pipeline.py`: fluxo completo, com callback de progresso.
+- `src/partituralab/pipeline.py`: fluxo completo, com mensagens e `percent` (0-100) para a barra do app;
+  as etapas têm peso fixo e, dentro de cada página, `omr/homr_engine.HomrProgress` lê o log do homr
+  (pautas achadas, pauta N lida). Motores rodam com a saída lida linha a linha (`OmrEngine._call`).
 - `src/partituralab/editing.py`: correção manual direto no XML (ElementTree, sem passar pelo music21):
   altura/acidente, figura, virar pausa, apagar, inserir, renomear partes, desfazer/refazer. Cada `<note>`
   tem `id` (`n1`...), gravado por `ensure_note_ids` no pipeline; ajusta o `<backup>` seguinte para as

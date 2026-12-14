@@ -20,6 +20,28 @@ from .voices import looks_like_choir, split_voices
 PLACEHOLDER_NAMES = {"Voice"}
 
 
+# Pesos das etapas em % do total (a leitura do motor domina o tempo).
+_PREPARED = 3
+_OMR_DONE = 82
+_VOICES = 84
+_TEMPO = 96  # o OCR do andamento leva ~3 s
+_WRITING = 98
+
+
+class _Percent:
+    """Repassa a porcentagem só quando ela sobe (evita sinais repetidos para a janela)."""
+
+    def __init__(self, callback: Callable[[int], None] | None):
+        self.callback = callback
+        self.last = -1
+
+    def __call__(self, value: float) -> None:
+        value = max(0, min(100, int(value)))
+        if self.callback is not None and value > self.last:
+            self.last = value
+            self.callback(value)
+
+
 @dataclass
 class Recognition:
     musicxml: Path
@@ -32,9 +54,12 @@ def recognize(
     outdir: str | Path,
     engine_name: str = "homr",
     progress: Callable[[str], None] | None = None,
+    percent: Callable[[int], None] | None = None,
 ) -> Recognition:
-    """Reconhece ``source``. ``progress`` recebe mensagens de andamento."""
+    """Reconhece ``source``. ``progress`` recebe mensagens; ``percent``, quanto já foi feito (0-100)."""
     report = progress or (lambda _message: None)
+    done = _Percent(percent)
+    done(0)
     source = Path(source)
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -44,18 +69,25 @@ def recognize(
     pages: list[Path] = []
     if engine.reads_pdf:
         report(f"Reconhecendo com {engine_name}...")
-        xml_files = [engine.recognize(source, work)]
+        xml_files = [engine.recognize(source, work, progress=lambda f: done(f * _OMR_DONE))]
     else:
         report("Preparando páginas...")
         pages = load_pages(source, work / "paginas")
+        done(_PREPARED)
         xml_files = []
-        for number, page in enumerate(pages, start=1):
-            report(f"Reconhecendo página {number} de {len(pages)} com {engine_name}...")
-            xml_files.append(engine.recognize(page, work / page.stem))
+        share = (_OMR_DONE - _PREPARED) / len(pages)
+        for index, page in enumerate(pages):
+            report(f"Reconhecendo página {index + 1} de {len(pages)} com {engine_name}...")
+            start = _PREPARED + share * index
+            xml_files.append(
+                engine.recognize(page, work / page.stem, progress=lambda f, s=start: done(s + share * f))
+            )
 
     report("Analisando o resultado...")
+    done(_OMR_DONE)
     score = merge_pages([load_score(x) for x in xml_files])
-    score, warnings = postprocess(score, pages[0] if pages else None, report)
+    score, warnings = postprocess(score, pages[0] if pages else None, report, done)
+    done(_WRITING)
     musicxml = outdir / f"{source.stem}.{engine_name}.musicxml"
     score.write("musicxml", fp=str(musicxml))
     ensure_note_ids(musicxml)  # o app usa os ids para saber em que nota o usuário clicou
@@ -64,6 +96,7 @@ def recognize(
     summary.warnings = warnings
     summary_json = outdir / f"{source.stem}.{engine_name}.resumo.json"
     summary.save_json(summary_json)
+    done(100)
     return Recognition(musicxml, summary_json, summary)
 
 
@@ -71,14 +104,17 @@ def postprocess(
     score: stream.Score,
     first_page: Path | None = None,
     progress: Callable[[str], None] | None = None,
+    percent: Callable[[float], None] | None = None,
 ) -> tuple[stream.Score, list[str]]:
     """Completa o que o motor não faz: separa vozes, nomeia partes e lê o andamento."""
     report = progress or (lambda _message: None)
+    done = percent or (lambda _value: None)
     warnings: list[str] = []
 
     if looks_like_choir(score):
         report("Separando as vozes...")
         split = split_voices(score)
+        done(_VOICES)
         score = split.score
         for staff, number in split.unsplit_measures:
             warnings.append(f"Compasso {number} ({staff}): vozes não separadas, conferir.")
@@ -91,6 +127,7 @@ def postprocess(
     if not has_tempo and first_page is not None and score.parts:
         report("Lendo o andamento...")
         bpm = read_tempo(first_page)
+        done(_TEMPO)
         first_measure = score.parts[0].getElementsByClass(stream.Measure).first()
         if bpm and first_measure is not None:
             first_measure.insert(0, tempo.MetronomeMark(number=bpm))

@@ -184,7 +184,7 @@ def test_fluxo_real_do_app_reconhece_em_thread_e_corrige_na_janela(tmp_path, mon
     pronto = tmp_path / "pronto.musicxml"
     score.write("musicxml", fp=str(pronto))
 
-    def recognize(source, outdir, engine, progress=None):
+    def recognize(source, outdir, engine, progress=None, percent=None):
         outdir.mkdir(parents=True, exist_ok=True)
         xml = outdir / "hino.homr.musicxml"
         shutil.copy(pronto, xml)
@@ -206,6 +206,7 @@ def test_fluxo_real_do_app_reconhece_em_thread_e_corrige_na_janela(tmp_path, mon
     loop.exec()
 
     assert window.editor is not None and window.layout_pages, erros
+    assert window.progress.value() == 100
     nota = window.editor.note_ids()[0]
     window._select(nota)
     window._apply_change(("C", 1, 5), None)
