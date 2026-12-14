@@ -67,6 +67,7 @@ class ScoreSummary:
     time_changes: list[TimeChange]
     tempo_changes: list[TempoChange]
     estimated_key: str | None = None  # tonalidade estimada pela análise harmônica
+    warnings: list[str] = field(default_factory=list)  # pontos para conferir à mão
 
     @property
     def instrument_count(self) -> int:

@@ -57,6 +57,10 @@ def _print_overview(summary) -> None:
     print("Armaduras: " + ", ".join(f"c.{k.measure}: {k.fifths:+d}" for k in summary.key_changes))
     print("Compassos: " + ", ".join(f"c.{t.measure}: {t.signature}" for t in summary.time_changes))
     print(f"Modulação (mudança de armadura): {'sim' if summary.has_modulation else 'não'}")
+    for t in summary.tempo_changes:
+        print(f"Andamento: c.{t.measure}: {t.bpm:g} bpm" if t.bpm else f"Andamento: c.{t.measure}: {t.text}")
+    for w in summary.warnings:
+        print(f"Conferir: {w}")
     if summary.estimated_key:
         print(f"Tonalidade estimada: {summary.estimated_key}")
 

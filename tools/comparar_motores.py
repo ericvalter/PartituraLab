@@ -71,17 +71,17 @@ def to_markdown(rows: list[dict]) -> str:
         return "sim" if v else "não"
 
     lines = [
-        "| Amostra | Motor | Nota (0-100) | Notas+durações | Alturas | Ritmo | Instrumentos | Armaduras | Compasso | Tempo (s) |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| Amostra | Motor | Nota (0-100) | Notas+durações | Alturas | Ritmo | Instrumentos | Armaduras | Compasso | Andamento | Tempo (s) |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
         if "erro" in r:
-            lines.append(f"| {r['amostra']} | {r['motor']} | falhou: {r['erro']} | | | | | | | {r.get('segundos', '')} |")
+            lines.append(f"| {r['amostra']} | {r['motor']} | falhou: {r['erro']} | | | | | | | | {r.get('segundos', '')} |")
             continue
         lines.append(
             f"| {r['amostra']} | {r['motor']} | **{r['score']}** | {r['event_accuracy']:.0%} | "
             f"{r['pitch_accuracy']:.0%} | {r['rhythm_accuracy']:.0%} | {yes(r['instruments_ok'])} | "
-            f"{yes(r['keys_ok'])} | {yes(r['times_ok'])} | {r['segundos']} |"
+            f"{yes(r['keys_ok'])} | {yes(r['times_ok'])} | {yes(r['tempos_ok'])} | {r['segundos']} |"
         )
     return "\n".join(lines) + "\n"
 

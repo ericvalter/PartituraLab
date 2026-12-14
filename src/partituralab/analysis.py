@@ -10,7 +10,8 @@ from .model import Event, KeyChange, PartSummary, ScoreSummary, TempoChange, Tim
 
 
 def load_score(path: str | Path) -> stream.Score:
-    parsed = converter.parse(str(path))
+    # forceSource: não usar o cache (pickle) do music21, que pode trazer uma versão antiga do arquivo.
+    parsed = converter.parse(str(path), forceSource=True)
     if isinstance(parsed, stream.Score):
         return parsed
     score = stream.Score()
@@ -32,7 +33,8 @@ def summarize(score: stream.Score, estimate_key: bool = True) -> ScoreSummary:
         for t in first_part.recurse().getElementsByClass(meter.TimeSignature)
     )
     tempo_changes = [
-        TempoChange(_measure_of(t), float(t.number) if t.number else None, t.text)
+        # music21 inventa um texto ("moderate") quando só há o número; ignoramos esse texto.
+        TempoChange(_measure_of(t), float(t.number) if t.number else None, None if t.textImplicit else t.text)
         for t in score.recurse().getElementsByClass(tempo.MetronomeMark)
     ]
 

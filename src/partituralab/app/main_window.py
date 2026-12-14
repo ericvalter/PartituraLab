@@ -12,8 +12,12 @@ from PySide6.QtCore import Qt, QThread
 from PySide6.QtGui import QAction, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
+    QDialogButtonBox,
     QFileDialog,
+    QFormLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
     QProgressBar,
@@ -26,7 +30,8 @@ from PySide6.QtWidgets import (
 
 from partituralab.ingest import load_pages
 from partituralab.model import ScoreSummary
-from partituralab.render import describe_key_signature
+from partituralab.pipeline import rename_parts
+from partituralab.render import describe_key_signature, render_pages
 
 from .page_view import PageView
 from .worker import RecognitionWorker
@@ -67,6 +72,11 @@ class MainWindow(QMainWindow):
         self.save_action.triggered.connect(self.save_musicxml)
         self.save_action.setEnabled(False)
         bar.addAction(self.save_action)
+
+        self.rename_action = QAction("Nomear vozes...", self)
+        self.rename_action.triggered.connect(self.rename_voices)
+        self.rename_action.setEnabled(False)
+        bar.addAction(self.rename_action)
 
         bar.addSeparator()
         for text, slot in (
@@ -125,6 +135,7 @@ class MainWindow(QMainWindow):
         self.source = path
         self.result = None
         self.save_action.setEnabled(False)
+        self.rename_action.setEnabled(False)
         self.recognized_view.clear()
         self.summary.clear()
         self.setWindowTitle(f"PartituraLab — {path.name}")
@@ -156,6 +167,18 @@ class MainWindow(QMainWindow):
         self._thread.start()
 
     def _on_finished(self, result, pages: list[bytes]) -> None:
+        pixmaps = self._show_result(result, pages)
+        self.save_action.setEnabled(True)
+        self.rename_action.setEnabled(True)
+        if pixmaps:
+            self._set_idle("Leitura concluída. Confira a partitura reconhecida com a original.")
+        else:
+            self._set_idle(
+                "Leitura concluída, mas não foi possível desenhar a partitura. "
+                "O resumo e o MusicXML estão disponíveis."
+            )
+
+    def _show_result(self, result, pages: list[bytes]) -> list[QPixmap]:
         self.result = result
         pixmaps = []
         for png in pages:
@@ -164,14 +187,22 @@ class MainWindow(QMainWindow):
             pixmaps.append(pixmap)
         self.recognized_view.set_pages(pixmaps)
         self.summary.setHtml(summary_html(result.summary))
-        self.save_action.setEnabled(True)
-        if pixmaps:
-            self._set_idle("Leitura concluída. Confira a partitura reconhecida com a original.")
-        else:
-            self._set_idle(
-                "Leitura concluída, mas não foi possível desenhar a partitura. "
-                "O resumo e o MusicXML estão disponíveis."
-            )
+        return pixmaps
+
+    def rename_voices(self) -> None:
+        if self.result is None:
+            return
+        names = ask_part_names(self, [p.name for p in self.result.summary.parts])
+        if names is None:
+            return
+        try:
+            result = rename_parts(self.result, names)
+            pages = render_pages(result.musicxml)
+        except Exception as exc:
+            self._show_error(f"Não foi possível renomear as vozes:\n{exc}")
+            return
+        self._show_result(result, pages)
+        self.statusBar().showMessage("Nomes das vozes atualizados.", 5000)
 
     def _on_failed(self, message: str) -> None:
         self._set_idle("O reconhecimento falhou.")
@@ -218,10 +249,34 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
+def ask_part_names(parent: QWidget, current: list[str]) -> list[str] | None:
+    """Diálogo com um campo por parte. Devolve os nomes ou ``None`` se cancelado."""
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Nomear vozes")
+    form = QFormLayout(dialog)
+    fields = []
+    for number, name in enumerate(current, start=1):
+        field = QLineEdit(name)
+        form.addRow(f"Parte {number} (de cima para baixo):", field)
+        fields.append(field)
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    form.addRow(buttons)
+    if dialog.exec() != QDialog.Accepted:
+        return None
+    return [f.text() for f in fields]
+
+
 def summary_html(summary: ScoreSummary) -> str:
     """Resumo em HTML para o painel lateral."""
     esc = html.escape
-    rows = [f"<h3>{summary.instrument_count} instrumento(s)</h3><ul>"]
+    rows = []
+    if summary.warnings:
+        rows.append("<h3>Conferir</h3><ul>")
+        rows.extend(f"<li>{esc(w)}</li>" for w in summary.warnings)
+        rows.append("</ul>")
+    rows.append(f"<h3>{summary.instrument_count} instrumento(s)</h3><ul>")
     for part in summary.parts:
         notes = sum(1 for e in part.events if not e.is_rest)
         rows.append(

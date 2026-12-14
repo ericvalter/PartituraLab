@@ -55,3 +55,27 @@ def test_desenho_aceita_caminho_com_espacos_e_acentos(exemplos, tmp_path):
     destino.parent.mkdir()
     destino.write_bytes(exemplos["01_melodia_simples"].read_bytes())
     assert len(render_pages(destino, width=600)) == 1
+
+
+def test_dialogo_de_nomes_devolve_os_campos(monkeypatch):
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from partituralab.app import main_window
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.Accepted)
+    assert main_window.ask_part_names(None, ["Voz 1", "Voz 2"]) == ["Voz 1", "Voz 2"]
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.Rejected)
+    assert main_window.ask_part_names(None, ["Voz 1"]) is None
+
+
+def test_desenha_em_outra_thread_depois_de_importar_em_uma(exemplos):
+    """O app importa o Verovio na thread do reconhecimento e desenha na da janela."""
+    import threading
+
+    results = []
+    worker = threading.Thread(target=lambda: results.append(len(render_pages(exemplos["01_melodia_simples"], 600))))
+    worker.start()
+    worker.join()
+    assert results == [1]
+    assert len(render_pages(exemplos["01_melodia_simples"], width=600)) == 1
