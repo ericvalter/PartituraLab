@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .base import OmrEngine
+from .base import FractionCallback, OmrEngine
 
 
 class AudiverisEngine(OmrEngine):
@@ -22,6 +22,6 @@ class AudiverisEngine(OmrEngine):
     )
     reads_pdf = True
 
-    def _run(self, exe: str, source: Path, workdir: Path, timeout: int) -> Path:
+    def _run(self, exe: str, source: Path, workdir: Path, timeout: int, progress: FractionCallback) -> Path:
         self._call([exe, "-batch", "-export", "-output", str(workdir), "--", str(source)], timeout)
         return self._find_output(workdir, source.stem)
