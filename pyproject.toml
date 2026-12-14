@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "partituralab"
+version = "0.1.0"
+description = "Leitura (OMR) e reprodução de partituras a partir de PDF ou imagem"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "music21>=10.5",
+    "pymupdf>=1.24",
+    "pillow>=10",
+]
+
+[project.optional-dependencies]
+# Motor de OMR principal avaliado no passo 1
+homr = ["homr>=1.0"]
+# Ferramentas para gerar partituras de teste a partir de MusicXML
+dev = ["pytest>=8", "verovio>=6.4", "resvg-py>=0.5", "numpy>=1.26"]
+
+[project.scripts]
+partituralab = "partituralab.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

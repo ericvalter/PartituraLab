@@ -1,0 +1,72 @@
+# PartituraLab
+
+Lê partituras a partir de PDF ou imagem e reconhece notas, durações,
+instrumentos, armaduras, fórmulas de compasso e modulações, guardando tudo em
+MusicXML e num resumo JSON. A reprodução com instrumentos sintetizados vem
+numa fase seguinte. Plataforma inicial: Windows.
+
+Veja [docs/arquitetura.md](docs/arquitetura.md) para o desenho do sistema e
+[docs/avaliacao-motores.md](docs/avaliacao-motores.md) para a comparação dos
+motores de reconhecimento.
+
+## Instalação (Windows)
+
+Requer Python 3.11 ou mais novo.
+
+```powershell
+git clone https://github.com/ericvalter/PartituraLab.git
+cd PartituraLab
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e ".[homr,dev]"
+```
+
+Na primeira execução o homr baixa os modelos de rede neural.
+
+## Uso
+
+```powershell
+# Reconhecer um PDF ou imagem (gera MusicXML + resumo JSON em .\saida)
+partituralab reconhecer minha_partitura.pdf --motor homr -o saida
+
+# Ver os parâmetros extraídos de um MusicXML
+partituralab resumir saida\minha_partitura.homr.musicxml
+
+# Medir a fidelidade contra um gabarito
+partituralab comparar gabarito.musicxml saida\minha_partitura.homr.musicxml
+```
+
+O MusicXML gerado abre no [MuseScore](https://musescore.org), útil para
+conferir o resultado visualmente e ouvir.
+
+## Comparar motores
+
+```powershell
+python tools\gerar_partituras_teste.py amostras\geradas
+python tools\comparar_motores.py amostras\geradas saida\comparacao
+```
+
+Para testar com partituras reais, coloque em `amostras/reais/` o arquivo
+(`nome.pdf` ou `nome.jpg`) e, se tiver, o gabarito `nome.gabarito.musicxml`
+(por exemplo, exportado do MuseScore).
+
+## Testes
+
+```powershell
+pytest
+```
+
+## Estrutura
+
+```
+src/partituralab/
+  ingest.py      PDF/imagem -> páginas PNG
+  omr/           motores de reconhecimento (homr, Audiveris, oemer)
+  analysis.py    MusicXML -> resumo musical (music21)
+  compare.py     fidelidade contra gabarito
+  pipeline.py    fluxo completo
+  cli.py         linha de comando
+tools/           geração de partituras de teste e comparação de motores
+tests/           testes automatizados
+docs/            arquitetura e avaliações
+```
