@@ -161,3 +161,20 @@ def test_cli_destaca_e_salva_midi(tmp_path):
     destino = tmp_path / "baixo.mid"
     assert cli(["tocar", str(HINO), "-o", str(destino), "--vozes", "1,4", "--destacar", "4"]) == 0
     assert destino.read_bytes()[:4] == b"MThd"
+
+
+def test_mixer_remistura_sem_sintetizar_de_novo(monkeypatch):
+    import partituralab.synth as synth
+
+    timeline = build_timeline(HINO)
+    mixer = synth.Mixer(timeline, rate=8000)
+    completo = mixer.samples("Piano")
+    np.testing.assert_allclose(completo, render(timeline, "Piano", rate=8000), atol=1e-6)
+    chamadas = []
+    original = synth._tone
+    monkeypatch.setattr(synth, "_tone", lambda *a: chamadas.append(1) or original(*a))
+    destaque = {p: VoiceMix("Piano", 1.0 if p == 0 else 0.15) for p in range(4)}
+    mixer.samples(destaque)
+    assert chamadas == []  # só volumes mudaram: nenhuma nota sintetizada de novo
+    mixer.samples({1: VoiceMix("Cordas")})
+    assert len(chamadas) == sum(1 for s in timeline.sounds if s.part == 1)  # só a parte que trocou

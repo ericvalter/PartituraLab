@@ -6,6 +6,7 @@ from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QGraphicsEllipseItem,
+    QGraphicsItem,
     QGraphicsPixmapItem,
     QGraphicsRectItem,
     QGraphicsScene,
@@ -53,6 +54,9 @@ class PageView(QGraphicsView):
             self._page_tops.append(y)
             item = QGraphicsPixmapItem(pixmap)
             item.setTransformationMode(Qt.SmoothTransformation)
+            # guarda a página já reduzida ao tamanho da tela: sem isso, cada quadro do destaque
+            # durante o toque reescalava a imagem inteira (2000 px) com suavização
+            item.setCacheMode(QGraphicsItem.DeviceCoordinateCache)
             item.setPos(0, y)
             scene.addItem(item)
             y += pixmap.height() + PAGE_GAP

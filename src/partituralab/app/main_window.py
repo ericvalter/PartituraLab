@@ -132,7 +132,7 @@ class MainWindow(QMainWindow):
         self.speed_box.addItems(list(SPEEDS))
         self.speed_box.setCurrentText("100%")
         self.speed_box.setToolTip("Velocidade em relação ao andamento escrito")
-        self.speed_box.currentTextChanged.connect(self._on_sound_settings_changed)
+        self.speed_box.currentTextChanged.connect(self._on_speed_changed)
         bar.addWidget(self.speed_box)
         self.export_action = QAction("Salvar som...", self)
         self.export_action.setToolTip("Salva o que está sendo tocado em MP3, MIDI ou WAV (com as regulagens das vozes)")
@@ -444,7 +444,13 @@ class MainWindow(QMainWindow):
         self.status_label.setText("Tocando... (Espaço pausa)")
 
     def _on_sound_settings_changed(self, *_args) -> None:
-        """Vozes ou velocidade mudaram: refaz o som e, se estava tocando, continua do mesmo ponto."""
+        """Vozes mudaram: remistura sem parar o som (só a soma é refeita)."""
+        if self.result is None or self.player.set_mix(self.mix_panel.mix()):
+            return
+        self.timeline = None  # nada carregado ainda: o próximo Tocar sintetiza
+
+    def _on_speed_changed(self, *_args) -> None:
+        """A velocidade muda a linha do tempo: sintetiza de novo e continua do mesmo ponto."""
         if self.result is None:
             return
         playing, paused = self.player.is_playing(), self.player.is_paused()
@@ -456,7 +462,7 @@ class MainWindow(QMainWindow):
             return
         try:
             timeline = self._current_timeline()
-            if old_duration:  # mudou a velocidade: mesmo ponto da música
+            if old_duration:
                 position *= timeline.duration / old_duration
             self._play_from(position)
             if paused:

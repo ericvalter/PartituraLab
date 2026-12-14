@@ -65,21 +65,55 @@ def voice_mix(mix: Mix, part: int) -> VoiceMix:
 
 def render(timeline: Timeline, mix: Mix = DEFAULT_INSTRUMENT, rate: int = DEFAULT_RATE) -> np.ndarray:
     """Áudio mono em float32 (-1..1), já normalizado."""
-    tail = max(i.release for i in INSTRUMENTS.values())
-    out = np.zeros(int((timeline.duration + tail) * rate) + 1, dtype=np.float32)
-    for sound in timeline.sounds:
-        voice = voice_mix(mix, sound.part)
-        if not voice.enabled or voice.volume <= 0:
-            continue
-        instrument = INSTRUMENTS.get(voice.instrument, INSTRUMENTS[DEFAULT_INSTRUMENT])
-        tone = _tone(instrument, sound.midi, sound.end - sound.start, rate) * voice.volume
-        begin = int(sound.start * rate)
-        end = min(begin + len(tone), len(out))
-        out[begin:end] += tone[: end - begin]
-    peak = float(np.max(np.abs(out))) if len(out) else 0.0
-    if peak > 0:
-        out *= PEAK / peak
-    return out
+    return Mixer(timeline, rate).samples(mix)
+
+
+class Mixer:
+    """Sintetiza cada parte uma vez por instrumento e mistura com os volumes.
+
+    Mudar volume, ligar/desligar ou destacar uma voz só refaz a soma (milissegundos);
+    trocar o instrumento de uma voz refaz só aquela parte.
+    """
+
+    def __init__(self, timeline: Timeline, rate: int = DEFAULT_RATE):
+        self.timeline = timeline
+        self.rate = rate
+        tail = max(i.release for i in INSTRUMENTS.values())
+        self.length = int((timeline.duration + tail) * rate) + 1
+        self._stems: dict[tuple[int, str], np.ndarray] = {}
+
+    def stem(self, part: int, instrument: str) -> np.ndarray:
+        """A parte sozinha, no volume cheio e sem normalizar (guardada para reusar)."""
+        if instrument not in INSTRUMENTS:
+            instrument = DEFAULT_INSTRUMENT
+        key = (part, instrument)
+        if key not in self._stems:
+            out = np.zeros(self.length, dtype=np.float32)
+            spec = INSTRUMENTS[instrument]
+            for sound in self.timeline.sounds:
+                if sound.part != part:
+                    continue
+                tone = _tone(spec, sound.midi, sound.end - sound.start, self.rate)
+                begin = int(sound.start * self.rate)
+                end = min(begin + len(tone), self.length)
+                out[begin:end] += tone[: end - begin]
+            self._stems[key] = out
+        return self._stems[key]
+
+    def samples(self, mix: Mix) -> np.ndarray:
+        out = np.zeros(self.length, dtype=np.float32)
+        for part in range(_part_count(self.timeline)):
+            voice = voice_mix(mix, part)
+            if voice.enabled and voice.volume > 0:
+                out += self.stem(part, voice.instrument) * np.float32(voice.volume)
+        peak = float(np.max(np.abs(out))) if len(out) else 0.0
+        if peak > 0:
+            out *= PEAK / peak
+        return out
+
+
+def _part_count(timeline: Timeline) -> int:
+    return max(len(timeline.part_names), max((s.part + 1 for s in timeline.sounds), default=0))
 
 
 def _tone(instrument: Instrument, midi: int, duration: float, rate: int) -> np.ndarray:

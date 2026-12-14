@@ -35,6 +35,7 @@ PDF/imagem -> ingest.py -> omr/<motor>_engine.py -> MusicXML
   destacar); desdobra ritornelos/casas, soma ligaduras, segue `<sound tempo>`/`<metronome>` (sem eles, 100 bpm).
 - `src/partituralab/synth.py`: sintetizador próprio em numpy (harmônicos + envelope): Piano, Órgão, Cordas,
   Flauta, Coro (aah); `Mix` = um instrumento para tudo ou `{parte: VoiceMix(instrumento, volume, tocar)}`.
+  `Mixer` guarda cada parte sintetizada por instrumento: mudar volume/destaque só refaz a soma (~15 ms).
 - `src/partituralab/export.py`: salvar o toque em WAV, MP3 (lameenc) ou MIDI (escrito à mão, 1 trilha por parte).
 - `src/partituralab/app/`: `main_window.py` (janela), `worker.py` (QThread), `page_view.py` (zoom/rolagem/clique/
   destaque da nota tocando), `note_editor.py` (painel "Correção"), `player.py` (toca pela saída de áudio padrão),
@@ -68,6 +69,9 @@ Testes do app rodam sem tela com `QT_QPA_PLATFORM=offscreen` (já definido em `t
 - Som: sintetizador próprio (numpy) + `QAudioSink` do QtMultimedia. FluidSynth/tinysoundfont descartados
   (sem wheel para Windows/Python 3.14). Estado do `QAudioSink` é lido no timer, não pelo sinal `stateChanged`
   (o PySide6 6.10+ dá TypeError ao entregar o enum a slots Python) e comparado pelo nome (`QAudio`/`QtAudio`).
+- Mudança no painel Vozes durante o toque não reinicia o `QAudioSink` (lento no Windows): `player._PcmSource`
+  (QIODevice sem buffer) troca os bytes e mantém a posição. Páginas com `DeviceCoordinateCache` para o destaque
+  não reescalar a imagem inteira a cada nota.
 - oemer descartado (quebra com libs atuais, ~4 min/página). Audiveris: só testável no Windows.
 
 ## Limitações conhecidas

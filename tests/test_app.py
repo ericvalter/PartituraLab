@@ -301,3 +301,16 @@ def test_painel_de_vozes_silencia_e_destaca():
 
     panel.set_parts(["S", "C", "T", "B"])  # mesmo número de partes: mantém as regulagens
     assert panel.enabled_parts() == {0, 2, 3} and panel._rows[0][0].text() == "S"
+
+
+def test_fonte_de_audio_troca_o_som_sem_perder_a_posicao():
+    from PySide6.QtWidgets import QApplication
+
+    from partituralab.app.player import _PcmSource
+
+    QApplication.instance() or QApplication([])
+    source = _PcmSource(b"abcdefgh", 2)
+    assert bytes(source.read(3)) == b"cde"
+    source.replace(b"ABCDEFGH")  # mudou o destaque/volume: segue do mesmo byte
+    assert bytes(source.read(10)) == b"FGH"
+    assert source.atEnd()

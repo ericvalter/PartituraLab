@@ -8,10 +8,10 @@ para o app destacar a nota atual.
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QTimer, Signal
+from PySide6.QtCore import QIODevice, QObject, QTimer, Signal
 
 from partituralab.playback import Timeline
-from partituralab.synth import render
+from partituralab.synth import Mix, Mixer
 
 TICK_MS = 30
 
@@ -27,9 +27,10 @@ class ScorePlayer(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._sink = None
-        self._buffer: QBuffer | None = None
+        self._source: _PcmSource | None = None
         self._format = None
-        self._samples: np.ndarray | None = None
+        self._mixer: Mixer | None = None
+        self._data: bytes | None = None  # a peça inteira já no formato do dispositivo
         self._offset = 0.0  # segundo da partitura onde o áudio atual começa
         self._timer = QTimer(self)
         self._timer.setInterval(TICK_MS)
@@ -39,7 +40,7 @@ class ScorePlayer(QObject):
 
     @property
     def loaded(self) -> bool:
-        return self._samples is not None
+        return self._data is not None
 
     def is_playing(self) -> bool:
         return self._state() == "ActiveState"
@@ -53,30 +54,43 @@ class ScorePlayer(QObject):
 
     # ---- comandos ------------------------------------------------------------
 
-    def load(self, timeline: Timeline, instruments) -> None:
+    def load(self, timeline: Timeline, mix: Mix) -> None:
         """Sintetiza o áudio (no formato da saída de áudio padrão)."""
         self.stop()
         self._format = _output_format()
-        self._samples = render(timeline, instruments, rate=self._format.sampleRate())
+        self._mixer = Mixer(timeline, self._format.sampleRate())
+        self._data = _encode(self._mixer.samples(mix), self._format)
+
+    def set_mix(self, mix: Mix) -> bool:
+        """Troca volumes/vozes/instrumentos sem parar: o áudio segue do mesmo ponto.
+
+        Devolve ``False`` se não há nada carregado (aí é preciso ``load``).
+        """
+        if self._mixer is None:
+            return False
+        self._data = _encode(self._mixer.samples(mix), self._format)
+        if self._source is not None:
+            self._source.replace(self._data)
+        return True
 
     def unload(self) -> None:
         self.stop()
-        self._samples = None
+        self._mixer = None
+        self._data = None
 
     def play(self, start: float = 0.0) -> None:
         from PySide6.QtMultimedia import QAudioSink, QMediaDevices
 
-        if self._samples is None:
+        if self._data is None:
             raise PlaybackError("Nada carregado para tocar.")
         self.stop()
         rate = self._format.sampleRate()
-        first = min(int(max(start, 0.0) * rate), len(self._samples))
+        frame = self._format.bytesPerFrame()
+        first = min(int(max(start, 0.0) * rate), len(self._data) // frame)
         self._offset = first / rate
-        self._buffer = QBuffer(self)
-        self._buffer.setData(QByteArray(_encode(self._samples[first:], self._format)))
-        self._buffer.open(QIODevice.ReadOnly)
+        self._source = _PcmSource(self._data, first * frame, self)
         self._sink = QAudioSink(QMediaDevices.defaultAudioOutput(), self._format, self)
-        self._sink.start(self._buffer)
+        self._sink.start(self._source)
         self._timer.start()
 
     def pause(self) -> None:
@@ -95,10 +109,10 @@ class ScorePlayer(QObject):
             self._sink.stop()
             self._sink.deleteLater()
             self._sink = None
-        if self._buffer is not None:
-            self._buffer.close()
-            self._buffer.deleteLater()
-            self._buffer = None
+        if self._source is not None:
+            self._source.close()
+            self._source.deleteLater()
+            self._source = None
 
     # ---- internos ------------------------------------------------------------
 
@@ -121,12 +135,43 @@ class ScorePlayer(QObject):
 
     def _check_end(self) -> bool:
         state = self._state()
-        finished = state == "IdleState" and self._buffer is not None and self._buffer.atEnd()
+        finished = state == "IdleState" and self._source is not None and self._source.atEnd()
         failed = state == "StoppedState" and self._sink.error().name != "NoError"
         if finished or failed:
             self.stop()
             self.finished.emit()
         return finished or failed
+
+
+class _PcmSource(QIODevice):
+    """Entrega o áudio ao ``QAudioSink`` e deixa trocar o conteúdo sem perder a posição."""
+
+    def __init__(self, data: bytes, position: int, parent=None):
+        super().__init__(parent)
+        self._data = data
+        self._pos = position
+        # Unbuffered: o Qt não guarda um pedaço do som antigo depois de ``replace``
+        self.open(QIODevice.ReadOnly | QIODevice.Unbuffered)
+
+    def replace(self, data: bytes) -> None:
+        self._data = data  # mesmo tamanho e formato: a posição continua valendo
+
+    def readData(self, maxlen: int) -> bytes:
+        chunk = self._data[self._pos : self._pos + maxlen]
+        self._pos += len(chunk)
+        return chunk
+
+    def writeData(self, _data) -> int:
+        return -1
+
+    def bytesAvailable(self) -> int:
+        return len(self._data) - self._pos + super().bytesAvailable()
+
+    def isSequential(self) -> bool:
+        return True
+
+    def atEnd(self) -> bool:
+        return self._pos >= len(self._data)
 
 
 def _output_format():
