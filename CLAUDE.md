@@ -12,6 +12,7 @@ PDF/imagem -> ingest.py -> omr/<motor>_engine.py -> MusicXML
            -> analysis.py (music21) -> model.ScoreSummary (JSON)
            -> app/ (PySide6) mostra original x leitura x resumo
            -> editing.ScoreEditor (correção manual: clica na nota, corrige, desfaz)
+           -> playback.build_timeline -> synth.render (numpy) -> app/player.py (QAudioSink)
 ```
 
 - `src/partituralab/ingest.py`: PDF -> PNG 300 dpi; imagens -> PNG cinza.
@@ -30,8 +31,12 @@ PDF/imagem -> ingest.py -> omr/<motor>_engine.py -> MusicXML
   outras vozes não andarem e refaz os acidentes escritos do compasso editado.
 - `src/partituralab/render.py`: MusicXML -> PNGs (Verovio + resvg); `render_layout` também devolve a
   posição de cada nota (o Verovio mantém o `id` do MusicXML no SVG); nomes de tonalidades em pt.
-- `src/partituralab/app/`: `main_window.py` (janela), `worker.py` (QThread), `page_view.py` (zoom/rolagem/clique),
-  `note_editor.py` (painel "Correção").
+- `src/partituralab/playback.py`: MusicXML -> `Timeline` (sons em segundos + `Mark` por `id` de nota para
+  destacar); desdobra ritornelos/casas, soma ligaduras, segue `<sound tempo>`/`<metronome>` (sem eles, 100 bpm).
+- `src/partituralab/synth.py`: sintetizador próprio em numpy (harmônicos + envelope): Piano, Órgão, Cordas,
+  Flauta, Coro (aah); `write_wav`.
+- `src/partituralab/app/`: `main_window.py` (janela), `worker.py` (QThread), `page_view.py` (zoom/rolagem/clique/
+  destaque da nota tocando), `note_editor.py` (painel "Correção"), `player.py` (toca pela saída de áudio padrão).
 - `tests/dados/`: 1ª amostra real (hino 392): saída do homr + gabarito SATB transcrito à mão (imagem não versionada).
 - `tools/`: gerador de partituras de teste com gabarito e comparador de motores.
 
@@ -42,6 +47,7 @@ pip install -e ".[homr,app,dev]"
 pytest -q                      # rápido (~2 s), não roda motores de OMR
 partituralab-app               # abre o app
 partituralab reconhecer arq.pdf --motor homr -o saida
+partituralab tocar saida/arq.homr.musicxml -o arq.wav --instrumento Órgão
 python tools/gerar_partituras_teste.py amostras/geradas
 python tools/comparar_motores.py amostras/geradas saida/comparacao --motores homr
 ```
@@ -57,6 +63,9 @@ Testes do app rodam sem tela com `QT_QPA_PLATFORM=offscreen` (já definido em `t
   de fontes). Era a causa dos erros "O Verovio não conseguiu desenhar" no app (desenho na thread da janela).
 - Correção no app é transação: se resumo ou desenho falharem, a edição é desfeita sozinha (`ScoreEditor.rollback`).
 - Clique na nota: posições tiradas do SVG do Verovio sobre o PNG, sem QWebEngine (evita ~200 MB no app).
+- Som: sintetizador próprio (numpy) + `QAudioSink` do QtMultimedia. FluidSynth/tinysoundfont descartados
+  (sem wheel para Windows/Python 3.14). Estado do `QAudioSink` é lido no timer, não pelo sinal `stateChanged`
+  (o PySide6 6.10+ dá TypeError ao entregar o enum a slots Python) e comparado pelo nome (`QAudio`/`QtAudio`).
 - oemer descartado (quebra com libs atuais, ~4 min/página). Audiveris: só testável no Windows.
 
 ## Limitações conhecidas
@@ -65,6 +74,8 @@ Testes do app rodam sem tela com `QT_QPA_PLATFORM=offscreen` (já definido em `t
   (partes sem nome viram "Parte N"; corais em 2 pautas viram 4 vozes em `voices.py`, renomeáveis no app).
 - Andamento: só a marcação de metrônomo no alto da página, sempre em semínimas; termos como "Andante" ainda não.
 - Letra e cifras ainda não são lidas.
+- Reprodução: um instrumento para todas as partes; sem dinâmica (p/f), fermata, D.C./D.S./coda; o áudio é
+  sintetizado na thread da janela (~0,3 s para o hino 392).
 - Modulação só é detectada por mudança de armadura; tonalidade estimada é única para a peça.
 
 ## Como trabalhar aqui

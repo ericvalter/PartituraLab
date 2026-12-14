@@ -214,3 +214,62 @@ def test_fluxo_real_do_app_reconhece_em_thread_e_corrige_na_janela(tmp_path, mon
     assert window.editor.info(nota).alter == 1
     window.close()
     app.processEvents()
+
+
+def test_tocar_destaca_as_notas_e_comeca_na_selecionada(tmp_path, monkeypatch):
+    """Sem saída de áudio de verdade: o tocador é trocado por um falso."""
+    import shutil
+    from pathlib import Path
+
+    from PySide6.QtWidgets import QApplication, QGraphicsRectItem
+
+    from partituralab.app import main_window
+    from partituralab.editing import ensure_note_ids
+    from partituralab.pipeline import Recognition
+    from partituralab.render import render_layout
+
+    app = QApplication.instance() or QApplication([])
+    xml = tmp_path / "hino.musicxml"
+    shutil.copy(Path(__file__).parent / "dados" / "bem-junto-a-cristo.gabarito.musicxml", xml)
+    ensure_note_ids(xml)
+    window = main_window.MainWindow()
+    window._on_finished(Recognition(xml, tmp_path / "hino.json", summarize_file(xml)), render_layout(xml))
+    assert window.play_action.isEnabled()
+
+    chamadas = []
+    monkeypatch.setattr(window.player, "load", lambda timeline, inst: chamadas.append(("load", inst)))
+    monkeypatch.setattr(window.player, "play", lambda start: chamadas.append(("play", start)))
+    monkeypatch.setattr(type(window.player), "loaded", property(lambda self: False))
+    window._select("n2")  # 2ª nota do soprano: começa depois da mínima inicial (♩ = 92)
+    window.instrument_box.setCurrentText("Órgão")
+    window.toggle_play()
+    assert chamadas[0] == ("load", "Órgão")
+    assert chamadas[1][0] == "play" and abs(chamadas[1][1] - 120 / 92) < 1e-6
+
+    def destaques():
+        return [i for i in window.recognized_view.scene().items() if isinstance(i, QGraphicsRectItem)]
+
+    window._on_play_position(0.1)
+    assert window._playing_ids == ["n1", "n49", "n97", "n147"]  # o acorde das 4 vozes
+    assert len(destaques()) == 4
+    window.stop_playback()
+    assert destaques() == []
+    assert window.play_action.text() == "▶ Tocar"
+    window.close()
+    app.processEvents()
+
+
+def test_sem_saida_de_audio_avisa(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from partituralab.app import player
+
+    QApplication.instance() or QApplication([])
+
+    class SemDispositivo:
+        def isNull(self):
+            return True
+
+    monkeypatch.setattr("PySide6.QtMultimedia.QMediaDevices.defaultAudioOutput", lambda: SemDispositivo())
+    with pytest.raises(player.PlaybackError, match="saída de áudio"):
+        player._output_format()

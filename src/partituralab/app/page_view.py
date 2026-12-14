@@ -4,11 +4,19 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView
+from PySide6.QtWidgets import (
+    QGraphicsEllipseItem,
+    QGraphicsPixmapItem,
+    QGraphicsRectItem,
+    QGraphicsScene,
+    QGraphicsView,
+)
 
 PAGE_GAP = 24
 CLICK_TOLERANCE = 6  # pixels de tela que o mouse pode andar e ainda contar como clique
 MARK_RADIUS = 28
+PLAY_HALF_WIDTH, PLAY_HALF_HEIGHT = 22, 30  # destaque da nota tocando
+PLAY_COLOR = QColor(20, 150, 60)
 
 
 class PageView(QGraphicsView):
@@ -31,12 +39,14 @@ class PageView(QGraphicsView):
         self._fit_width = True
         self._page_tops: list[float] = []
         self._mark: QGraphicsEllipseItem | None = None
+        self._playing: list[QGraphicsRectItem] = []
         self._press = None
 
     def set_pages(self, pixmaps: list[QPixmap], keep_view: bool = False) -> None:
         scene = self.scene()
         scene.clear()
         self._mark = None
+        self._playing = []
         self._page_tops = []
         y = 0.0
         for pixmap in pixmaps:
@@ -55,7 +65,29 @@ class PageView(QGraphicsView):
     def clear(self) -> None:
         self.scene().clear()
         self._mark = None
+        self._playing = []
         self._page_tops = []
+
+    def highlight(self, points: list[tuple[int, float, float]], follow: bool = True) -> None:
+        """Destaca as notas que estão tocando; ``follow`` rola a tela para acompanhá-las."""
+        for item in self._playing:
+            self.scene().removeItem(item)
+        self._playing = []
+        w, h = PLAY_HALF_WIDTH, PLAY_HALF_HEIGHT
+        for page, x, y in points:
+            if page >= len(self._page_tops):
+                continue
+            item = self.scene().addRect(-w, -h, 2 * w, 2 * h, QPen(PLAY_COLOR, 3), QColor(20, 150, 60, 60))
+            item.setPos(QPointF(x, self._page_tops[page] + y))
+            item.setZValue(9)
+            self._playing.append(item)
+        if follow and self._playing:
+            top = min(self._playing, key=lambda i: i.y())
+            visible = self.mapToScene(self.viewport().rect()).boundingRect()
+            if not visible.adjusted(0, 60, 0, -60).contains(top.pos()):
+                # pula para deixar a linha que toca no terço de cima da tela
+                x = visible.center().x() if visible.left() < top.x() < visible.right() else top.x()
+                self.centerOn(QPointF(x, top.y() + visible.height() / 6))
 
     def mark(self, page: int | None, x: float = 0, y: float = 0, scroll: bool = False) -> None:
         """Destaca um ponto (a nota selecionada); ``page=None`` tira o destaque."""

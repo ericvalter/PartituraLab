@@ -40,6 +40,12 @@ no meio e o resumo (instrumentos, armaduras, modulação, compasso) à direita.
 **Salvar MusicXML** grava o resultado e o resumo JSON. Ctrl + roda do mouse
 aproxima ou afasta.
 
+**▶ Tocar** (ou Espaço) toca a partitura lida com o instrumento escolhido
+(Piano, Órgão, Cordas, Flauta ou Coro) e destaca em verde as notas que estão
+soando, rolando a página junto. Espaço pausa e continua; **■ Parar** volta ao
+início. Com uma nota selecionada, a música começa nela. A velocidade vai de
+50% a 150% do andamento escrito.
+
 ## Linha de comando
 
 ```powershell
@@ -51,6 +57,9 @@ partituralab resumir saida\minha_partitura.homr.musicxml
 
 # Medir a fidelidade contra um gabarito
 partituralab comparar gabarito.musicxml saida\minha_partitura.homr.musicxml
+
+# Gerar um WAV tocando o MusicXML (instrumentos: Piano, Órgão, Cordas, Flauta, "Coro (aah)")
+partituralab tocar saida\minha_partitura.homr.musicxml -o minha_partitura.wav --instrumento Órgão
 ```
 
 O MusicXML gerado abre no [MuseScore](https://musescore.org), útil para
