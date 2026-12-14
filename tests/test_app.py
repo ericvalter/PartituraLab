@@ -164,3 +164,52 @@ def test_correcao_que_nao_desenha_e_desfeita_sozinha(tmp_path, monkeypatch):
     assert "Dó5" in window.note_panel.title.text()
     window.close()
     app.processEvents()
+
+
+def test_fluxo_real_do_app_reconhece_em_thread_e_corrige_na_janela(tmp_path, monkeypatch):
+    """Como no PC: o worker (QThread) lê e desenha; depois a janela aplica uma correção."""
+    import shutil
+    from pathlib import Path
+
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtWidgets import QApplication
+
+    from partituralab.analysis import load_score
+    from partituralab.app import main_window, worker
+    from partituralab.editing import ensure_note_ids
+    from partituralab.pipeline import Recognition, postprocess
+
+    app = QApplication.instance() or QApplication([])
+    score, _ = postprocess(load_score(Path(__file__).parent / "dados" / "bem-junto-a-cristo.homr.musicxml"))
+    pronto = tmp_path / "pronto.musicxml"
+    score.write("musicxml", fp=str(pronto))
+
+    def recognize(source, outdir, engine, progress=None):
+        outdir.mkdir(parents=True, exist_ok=True)
+        xml = outdir / "hino.homr.musicxml"
+        shutil.copy(pronto, xml)
+        ensure_note_ids(xml)
+        return Recognition(xml, outdir / "hino.resumo.json", summarize_file(xml))
+
+    monkeypatch.setattr(worker, "recognize", recognize)
+    window = main_window.MainWindow()
+    erros = []
+    monkeypatch.setattr(window, "_show_error", erros.append)
+    png = tmp_path / "pagina.png"
+    png.write_bytes(render_pages(pronto, width=400)[0])
+
+    loop = QEventLoop()
+    window.open_file(png)
+    window._worker.finished.connect(lambda *_: QTimer.singleShot(0, loop.quit))
+    window._worker.failed.connect(lambda *_: QTimer.singleShot(0, loop.quit))
+    QTimer.singleShot(60000, loop.quit)
+    loop.exec()
+
+    assert window.editor is not None and window.layout_pages, erros
+    nota = window.editor.note_ids()[0]
+    window._select(nota)
+    window._apply_change(("C", 1, 5), None)
+    assert erros == []
+    assert window.editor.info(nota).alter == 1
+    window.close()
+    app.processEvents()

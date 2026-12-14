@@ -10,13 +10,15 @@ jobs:
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
+        python: ["3.12", "3.14"]  # 3.14 é a do PC do Eric
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libfontconfig1
       - run: python -m pip install -e ".[app,dev]"
-      - run: python -m pytest -q
+      - run: python -m pip show verovio
+      - run: python -m pytest -q -s
